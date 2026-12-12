@@ -7,7 +7,6 @@
 <style>
   :root {
     --cork: #b88a5b;
-    --cork-dark: #9c7146;
     --frame: #3b2a1c;
     --string: #c8322c;
     --brass: #d9a441;
@@ -17,11 +16,7 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; }
-  body {
-    font-family: var(--ui-font);
-    background: var(--frame);
-    padding: 10px;
-  }
+  body { font-family: var(--ui-font); background: var(--frame); padding: 10px; }
 
   #board {
     position: relative;
@@ -44,6 +39,7 @@
     position: absolute;
     top: 10px;
     left: 10px;
+    max-width: calc(100% - 20px);
     z-index: 100000;
     display: flex;
     gap: 6px;
@@ -51,7 +47,7 @@
     flex-wrap: wrap;
     padding: 6px;
     border-radius: 10px;
-    background: rgba(43, 32, 24, .92);
+    background: rgba(43, 32, 24, .94);
   }
   #toolbar button {
     font: inherit;
@@ -61,19 +57,17 @@
     background: #4a3727;
     border: 1px solid #6b5239;
     border-radius: 7px;
-    padding: 7px 12px;
+    padding: 7px 11px;
     cursor: pointer;
   }
   #toolbar button:hover { background: #5a4533; }
   #toolbar button[aria-pressed="true"] { background: var(--string); border-color: #e0605a; color: #fff; }
   #toolbar button:focus-visible { outline: 2px solid #f1e6d4; outline-offset: 2px; }
-  #hint {
-    font-size: 13px;
-    color: #e6d6bd;
-    padding: 0 8px;
-    max-width: 320px;
-  }
-  #close { margin-left: 4px; }
+  #hint { font-size: 13px; color: #e6d6bd; padding: 0 6px; max-width: 300px; }
+  #status { font-size: 13px; font-weight: 600; color: #bfe3a8; min-width: 92px; }
+  #status.busy { color: #f3d27a; }
+  #status.error { color: #ff9b94; }
+  .sep { width: 1px; align-self: stretch; background: #6b5239; margin: 0 2px; }
 
   #empty {
     position: absolute;
@@ -88,29 +82,23 @@
     padding: 20px;
   }
 
-  /* ---------- Notas ---------- */
+  /* ---------- Itens do quadro ---------- */
   #notes { position: absolute; inset: 0; }
+  .item { position: absolute; left: 0; top: 0; transition: box-shadow .15s; }
+  .item.sel { outline: 3px solid var(--string); outline-offset: 2px; }
+
   .note {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 170px;
-    height: 140px;
-    padding: 0;
     border-radius: 2px;
     box-shadow: 2px 5px 10px rgba(0,0,0,.35);
     display: flex;
     flex-direction: column;
-    transition: box-shadow .15s;
   }
-  .note.drag { box-shadow: 6px 14px 22px rgba(0,0,0,.45); }
-  .note.sel { outline: 3px solid var(--string); outline-offset: 2px; }
+  .note.drag, .photo.drag { box-shadow: 6px 14px 22px rgba(0,0,0,.45); }
   .grip {
-    flex: 0 0 26px;
+    flex: 0 0 28px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 12px 6px 0 8px;
+    padding: 12px 30px 0 8px;
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -123,24 +111,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 110px;
   }
-  .del {
-    border: 0;
-    background: transparent;
-    font-size: 12px;
-    line-height: 1;
-    color: rgba(42, 33, 24, .55);
-    cursor: pointer;
-    padding: 2px 4px;
-    border-radius: 4px;
-  }
-  .del:hover { color: var(--string); background: rgba(0,0,0,.06); }
   .note textarea {
     flex: 1;
     width: 100%;
     margin: 0;
-    padding: 4px 10px 14px;
+    padding: 4px 10px 22px;
     border: 0;
     resize: none;
     background: transparent;
@@ -151,44 +127,140 @@
     outline: none;
   }
   .note textarea::placeholder { color: rgba(42, 33, 24, .4); }
+
+  .photo {
+    background: #fbfaf6;
+    border-radius: 2px;
+    box-shadow: 2px 5px 12px rgba(0,0,0,.4);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .photo.drag { cursor: grabbing; }
+  .pic { position: absolute; left: 10px; top: 10px; overflow: hidden; background: #1d1712; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
+  .pic img { position: absolute; max-width: none; pointer-events: none; user-select: none; }
+  .photo .cap {
+    position: absolute;
+    left: 8px; right: 8px; bottom: 5px;
+    height: 26px;
+    border: 0;
+    background: transparent;
+    resize: none;
+    overflow: hidden;
+    padding: 2px 0;
+    text-align: center;
+    font-family: var(--note-font);
+    font-size: 14px;
+    color: var(--ink);
+    outline: none;
+    cursor: text;
+  }
+  .photo .cap::placeholder { color: rgba(42, 33, 24, .35); }
+
+  .pinitem { width: 30px; height: 30px; border-radius: 50%; cursor: grab; touch-action: none; }
+  .pinitem:hover { background: rgba(255,255,255,.2); }
+  .pinitem.drag { cursor: grabbing; }
+
+  /* Botões de excluir / ajustar */
+  .ctl { position: absolute; top: -10px; right: -10px; display: flex; gap: 4px; z-index: 2; }
+  .ctl button {
+    width: 24px; height: 24px;
+    border-radius: 50%;
+    border: 1px solid #6b5239;
+    background: #2b2018;
+    color: #f1e6d4;
+    font-size: 12px;
+    line-height: 1;
+    padding: 0;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(0,0,0,.4);
+  }
+  .ctl button:hover { background: var(--string); border-color: #e0605a; color: #fff; }
+  .ctl button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+  .pinitem .ctl { top: -12px; right: -14px; }
+  .pinitem .ctl button { width: 20px; height: 20px; font-size: 10px; }
+
   .col {
     position: absolute;
-    right: 6px;
-    bottom: 6px;
-    width: 14px;
-    height: 14px;
+    left: 6px; bottom: 6px;
+    width: 14px; height: 14px;
     border-radius: 50%;
     border: 1px solid rgba(0,0,0,.3);
     background: conic-gradient(#fff3a3, #ffc9d6, #bfe3ff, #c9f2c1, #ffd9a8, #fff3a3);
     cursor: pointer;
     padding: 0;
   }
+  .rs {
+    position: absolute;
+    right: 0; bottom: 0;
+    width: 18px; height: 18px;
+    cursor: nwse-resize;
+    touch-action: none;
+    background: linear-gradient(135deg, transparent 52%, rgba(0,0,0,.4) 52% 60%, transparent 60% 72%, rgba(0,0,0,.4) 72% 80%, transparent 80%);
+  }
+  body:not([data-mode="move"]) .rs { display: none; }
 
-  body[data-mode="link"] .note { cursor: pointer; }
-  body[data-mode="link"] .note textarea { pointer-events: none; }
+  body[data-mode="link"] .item { cursor: pointer; }
+  body[data-mode="link"] .item textarea { pointer-events: none; }
   body[data-mode="link"] .grip { cursor: pointer; }
-  body[data-mode="cut"] .grip { cursor: not-allowed; }
+  body[data-mode="cut"] .item { cursor: not-allowed; }
 
   /* ---------- Barbantes ---------- */
-  #strings {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    overflow: visible;
-  }
+  #strings { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
   .string { fill: none; stroke: var(--string); stroke-width: 2.6; stroke-linecap: round; }
   .shadow { fill: none; stroke: rgba(0,0,0,.28); stroke-width: 2.6; stroke-linecap: round; transform: translate(3px, 5px); }
   .hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: none; }
   body[data-mode="cut"] .hit { pointer-events: stroke; cursor: pointer; }
   body[data-mode="cut"] g:hover > .string { stroke: #fff; stroke-width: 3.4; }
-  .pin { fill: var(--brass); stroke: #7a5a1c; stroke-width: 1.5; filter: drop-shadow(1px 2px 1px rgba(0,0,0,.45)); }
-  .pin.sel { fill: #fff; stroke: var(--string); stroke-width: 3; }
+  .pin { fill: var(--brass); stroke: rgba(0,0,0,.55); stroke-width: 1.5; filter: drop-shadow(1px 2px 1px rgba(0,0,0,.45)); }
 
-  @media (prefers-reduced-motion: reduce) {
-    .note { transition: none; }
+  /* ---------- Ferramenta de enquadrar foto ---------- */
+  #crop {
+    position: fixed;
+    inset: 0;
+    z-index: 200000;
+    display: none;
+    place-items: center;
+    background: rgba(0,0,0,.65);
+    padding: 12px;
   }
+  #crop.open { display: grid; }
+  #cropPanel {
+    width: min(360px, 100%);
+    background: #2b2018;
+    color: #f1e6d4;
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.5);
+  }
+  #cropPanel h2 { margin: 0 0 4px; font-size: 17px; }
+  #cropPanel p { margin: 0 0 12px; font-size: 13px; color: #d8c8ae; }
+  #cropFrame {
+    position: relative;
+    width: 300px; height: 300px;
+    max-width: 100%;
+    margin: 0 auto 14px;
+    overflow: hidden;
+    background: #1d1712;
+    border: 8px solid #fbfaf6;
+    box-sizing: content-box;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  #cropImg { position: absolute; max-width: none; pointer-events: none; }
+  #cropPanel label { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-bottom: 14px; }
+  #cropZoom { flex: 1; accent-color: #c8322c; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; }
+  .row button {
+    font: inherit; font-weight: 600; font-size: 14px;
+    border-radius: 7px; padding: 8px 14px; cursor: pointer;
+    border: 1px solid #6b5239; background: #4a3727; color: #f1e6d4;
+  }
+  .row button.primary { background: var(--string); border-color: #e0605a; color: #fff; }
+  .row button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+  @media (prefers-reduced-motion: reduce) { .item { transition: none; } }
 </style>
 </head>
 <body data-mode="move">
@@ -201,22 +273,47 @@
     </svg>
 
     <div id="toolbar">
+      <button id="hand" type="button" aria-pressed="true" title="Voltar a mover e editar">✋ Mover</button>
+      <span class="sep"></span>
       <button id="add" type="button">Nova nota</button>
-      <button id="link" type="button" aria-pressed="false">Ligar notas</button>
+      <button id="addPin" type="button">Novo pino</button>
+      <button id="photoPc" type="button">Foto do PC</button>
+      <button id="photoLib" type="button">Foto da biblioteca</button>
+      <span class="sep"></span>
+      <button id="link" type="button" aria-pressed="false">Ligar</button>
       <button id="cut" type="button" aria-pressed="false">Cortar fio</button>
-      <span id="hint"></span>
+      <span class="sep"></span>
+      <button id="saveBtn" type="button">Salvar</button>
+      <span id="status" role="status"></span>
+      <span id="hint" role="status"></span>
       <button id="close" type="button">Fechar</button>
     </div>
   </div>
 
+  <input type="file" id="file" accept="image/*" hidden>
+
+  <div id="crop" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
+    <div id="cropPanel">
+      <h2 id="cropTitle">Ajustar foto</h2>
+      <p>Arraste a foto para enquadrar e use o controle para aproximar.</p>
+      <div id="cropFrame"><img id="cropImg" alt="Pré-visualização da foto" draggable="false"></div>
+      <label>Zoom <input id="cropZoom" type="range" min="1" max="4" step="0.05" value="1"></label>
+      <div class="row">
+        <button id="cropCancel" type="button">Cancelar</button>
+        <button id="cropOk" type="button" class="primary">Colocar no quadro</button>
+      </div>
+    </div>
+  </div>
+
 <script type="module">
-import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3/+esm";
+import OBR, { buildImageUpload } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3/+esm";
 
 const KEY = "com.quadro-investigacao/board";
 const MODAL_ID = "com.quadro-investigacao/modal";
-const NOTE_W = 170, NOTE_H = 140, PIN_Y = 10;
-const MAX_NOTES = 40, MAX_LINKS = 80;
-const COLORS = ["#fff3a3", "#ffc9d6", "#bfe3ff", "#c9f2c1", "#ffd9a8"];
+const MAX_ITEMS = 50, MAX_LINKS = 100, MAX_BYTES = 13500;
+const NOTE_COLORS = ["#fff3a3", "#ffc9d6", "#bfe3ff", "#c9f2c1", "#ffd9a8"];
+const PIN_COLORS = ["#d33a32", "#2f6fd0", "#2f9e55", "#e0b020", "#f4efe6"];
+const CROP_FS = 300;
 const SVGNS = "http://www.w3.org/2000/svg";
 
 const board = document.getElementById("board");
@@ -224,10 +321,11 @@ const notesLayer = document.getElementById("notes");
 const gStrings = document.getElementById("gStrings");
 const gPins = document.getElementById("gPins");
 const hint = document.getElementById("hint");
+const statusEl = document.getElementById("status");
 const emptyMsg = document.getElementById("empty");
 
-// Estado compartilhado: n = notas, l = ligações.
-// Coordenadas x/y são frações (0 a 1) para funcionar em telas de tamanhos diferentes.
+// Estado compartilhado. n = itens (notas, fotos, pinos) e l = fios.
+// k: "n" nota (padrão) | "p" foto | "g" pino. x/y são frações (0 a 1) da área livre do quadro.
 let state = { n: [], l: [] };
 let mode = "move";
 let linkFrom = null;
@@ -238,142 +336,287 @@ let saveTimer = null;
 let lastSave = 0;
 let zTop = 1;
 
-const noteEls = new Map();
+const itemEls = new Map();
 const pinEls = new Map();
 const linkEls = new Map();
 const linkAnim = new Map();
 
 const uid = () => Math.random().toString(36).slice(2, 8);
 const byId = (id) => state.n.find((n) => n.i === id);
+const kindOf = (n) => n.k || "n";
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const tilt = (id) => {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 997;
   return ((h % 7) - 3) * 0.7;
 };
 
-/* ---------- Salvar / sincronizar ---------- */
-function save() {
-  pending = true;
-  clearTimeout(saveTimer);
-  const wait = Math.max(0, 150 - (Date.now() - lastSave));
-  saveTimer = setTimeout(async () => {
-    lastSave = Date.now();
-    try {
-      await OBR.room.setMetadata({ [KEY]: state });
-    } catch (e) {
-      console.error(e);
-      hint.textContent = "Não foi possível salvar. O limite de dados da sala pode ter sido atingido.";
-    }
-    pending = false;
-  }, wait);
+function dims(n) {
+  const k = kindOf(n);
+  if (k === "g") return { w: 30, h: 30 };
+  if (k === "p") { const w = n.w || 160; return { w, h: w + 34 }; }
+  return { w: n.w || 170, h: n.h || 140 };
 }
-
 function pos(n) {
+  const d = dims(n);
   return {
-    x: n.x * Math.max(0, board.clientWidth - NOTE_W),
-    y: n.y * Math.max(0, board.clientHeight - NOTE_H)
+    x: n.x * Math.max(0, board.clientWidth - d.w),
+    y: n.y * Math.max(0, board.clientHeight - d.h)
   };
 }
+function anchor(n) {
+  const p = pos(n), d = dims(n), k = kindOf(n);
+  if (k === "g") return { x: p.x + d.w / 2, y: p.y + d.h / 2 };
+  return { x: p.x + d.w / 2, y: p.y + (k === "p" ? 7 : 10) };
+}
 
-/* ---------- Notas ---------- */
-function makeNote(n) {
+/* ---------- Salvar / sincronizar ---------- */
+function setStatus(text, cls = "") {
+  statusEl.textContent = text;
+  statusEl.className = cls;
+}
+
+async function doSave() {
+  lastSave = Date.now();
+  setStatus("Salvando…", "busy");
+  try {
+    await OBR.room.setMetadata({ [KEY]: state });
+    pending = false;
+    const hhmm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    setStatus(`Salvo às ${hhmm}`);
+  } catch (e) {
+    console.error(e);
+    setStatus("Erro ao salvar", "error");
+    hint.textContent = "Não foi possível salvar. O limite de dados da sala pode ter sido atingido: remova alguns itens ou fios.";
+  }
+}
+function save() {
+  pending = true;
+  setStatus("Alterações pendentes…", "busy");
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(doSave, Math.max(0, 150 - (Date.now() - lastSave)));
+}
+function saveNow() {
+  clearTimeout(saveTimer);
+  pending = true;
+  return doSave();
+}
+function flushIfPending() { if (pending) saveNow(); }
+window.addEventListener("pagehide", flushIfPending);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushIfPending();
+});
+
+function limitMsg(what) {
+  if (what === "item" && state.n.length >= MAX_ITEMS) return `Limite de ${MAX_ITEMS} itens atingido.`;
+  if (what === "link" && state.l.length >= MAX_LINKS) return `Limite de ${MAX_LINKS} fios atingido.`;
+  if (JSON.stringify(state).length > MAX_BYTES) return "A sala está perto do limite de dados do Owlbear. Remova alguns itens.";
+  return "";
+}
+
+/* ---------- Enquadramento de foto (zoom + posição) ---------- */
+function coverSize(r, z) {
+  let iw, ih;
+  if (r >= 1) { ih = 1; iw = r; } else { iw = 1; ih = 1 / r; }
+  return { iw: iw * z, ih: ih * z };
+}
+function clampPan(r, z, ox, oy) {
+  const { iw, ih } = coverSize(r, z);
+  const mx = (iw - 1) / 2, my = (ih - 1) / 2;
+  return { ox: clamp(ox, -mx, mx), oy: clamp(oy, -my, my) };
+}
+function layoutImg(img, fs, r, z, ox, oy) {
+  const { iw, ih } = coverSize(r, z);
+  const p = clampPan(r, z, ox, oy);
+  img.style.width = iw * fs + "px";
+  img.style.height = ih * fs + "px";
+  img.style.left = ((1 - iw) / 2 + p.ox) * fs + "px";
+  img.style.top = ((1 - ih) / 2 + p.oy) * fs + "px";
+}
+
+/* ---------- Criar e atualizar itens ---------- */
+const NOTE_HTML =
+  '<div class="grip"><span class="who"></span></div>' +
+  '<div class="ctl"><button class="del" type="button" title="Excluir nota" aria-label="Excluir nota">✕</button></div>' +
+  '<textarea maxlength="200" placeholder="Escreva uma pista…"></textarea>' +
+  '<button class="col" type="button" title="Mudar a cor" aria-label="Mudar a cor da nota"></button>' +
+  '<div class="rs" title="Arraste para mudar o tamanho"></div>';
+const PHOTO_HTML =
+  '<div class="pic"><img alt="" draggable="false"></div>' +
+  '<div class="ctl"><button class="edit" type="button" title="Ajustar foto" aria-label="Ajustar foto">✎</button>' +
+  '<button class="del" type="button" title="Excluir foto" aria-label="Excluir foto">✕</button></div>' +
+  '<textarea class="cap" maxlength="40" placeholder="Legenda…"></textarea>' +
+  '<div class="rs" title="Arraste para mudar o tamanho"></div>';
+const PIN_HTML =
+  '<div class="ctl"><button class="del" type="button" title="Excluir pino" aria-label="Excluir pino">✕</button></div>';
+
+function removeItem(id) {
+  state.n = state.n.filter((x) => x.i !== id);
+  state.l = state.l.filter((x) => x.a !== id && x.b !== id);
+  if (linkFrom === id) linkFrom = null;
+  save();
+  render();
+}
+
+function makeItem(n) {
   const id = n.i;
+  const k = kindOf(n);
   const cur = () => byId(id);
 
   const el = document.createElement("div");
-  el.className = "note";
-  el.innerHTML =
-    '<div class="grip"><span class="who"></span>' +
-    '<button class="del" type="button" title="Remover nota" aria-label="Remover nota">✕</button></div>' +
-    '<textarea maxlength="140" placeholder="Escreva uma pista…"></textarea>' +
-    '<button class="col" type="button" title="Mudar a cor" aria-label="Mudar a cor da nota"></button>';
+  el.className = "item " + (k === "n" ? "note" : k === "p" ? "photo" : "pinitem");
+  el.innerHTML = k === "n" ? NOTE_HTML : k === "p" ? PHOTO_HTML : PIN_HTML;
   notesLayer.appendChild(el);
-  noteEls.set(id, el);
+  itemEls.set(id, el);
 
   const pin = document.createElementNS(SVGNS, "circle");
-  pin.setAttribute("r", "7");
+  pin.setAttribute("r", k === "g" ? "10" : "7");
   pin.setAttribute("class", "pin");
   gPins.appendChild(pin);
   pinEls.set(id, pin);
 
   const ta = el.querySelector("textarea");
-  ta.addEventListener("input", () => {
-    const c = cur();
-    if (!c) return;
-    c.t = ta.value;
-    save();
-  });
+  if (ta) {
+    ta.addEventListener("input", () => {
+      const c = cur();
+      if (!c) return;
+      c.t = ta.value;
+      save();
+    });
+  }
 
-  el.querySelector(".del").addEventListener("click", () => {
-    state.n = state.n.filter((x) => x.i !== id);
-    state.l = state.l.filter((x) => x.a !== id && x.b !== id);
-    if (linkFrom === id) linkFrom = null;
-    save();
-    render();
-  });
+  el.querySelector(".del").addEventListener("click", () => removeItem(id));
 
-  el.querySelector(".col").addEventListener("click", () => {
-    const c = cur();
-    if (!c) return;
-    c.c = (c.c + 1) % COLORS.length;
-    updateNote(c, el);
-    save();
-  });
+  const colBtn = el.querySelector(".col");
+  if (colBtn) {
+    colBtn.addEventListener("click", () => {
+      const c = cur();
+      if (!c) return;
+      c.c = ((c.c || 0) + 1) % NOTE_COLORS.length;
+      updateItem(c, el);
+      save();
+    });
+  }
 
+  const editBtn = el.querySelector(".edit");
+  if (editBtn) {
+    editBtn.addEventListener("click", () => {
+      const c = cur();
+      if (c) openCrop({ id, url: c.u, r: c.r || 1, z: c.z || 1, ox: c.ox || 0, oy: c.oy || 0 });
+    });
+  }
+
+  // Redimensionar (canto inferior direito)
+  const rs = el.querySelector(".rs");
+  if (rs) {
+    let rz = null;
+    rs.addEventListener("pointerdown", (e) => {
+      if (mode !== "move") return;
+      e.stopPropagation();
+      const p = pos(cur());
+      rz = { px: p.x, py: p.y };
+      rs.setPointerCapture(e.pointerId);
+      el.style.zIndex = ++zTop;
+    });
+    rs.addEventListener("pointermove", (e) => {
+      if (!rz) return;
+      const c = cur();
+      if (!c) return;
+      const r = board.getBoundingClientRect();
+      const W = board.clientWidth, H = board.clientHeight;
+      if (kindOf(c) === "p") {
+        c.w = Math.round(clamp(e.clientX - r.left - rz.px, 110, Math.max(110, Math.min(360, W - rz.px, H - rz.py - 34))));
+      } else {
+        c.w = Math.round(clamp(e.clientX - r.left - rz.px, 120, Math.max(120, Math.min(420, W - rz.px))));
+        c.h = Math.round(clamp(e.clientY - r.top - rz.py, 90, Math.max(90, Math.min(420, H - rz.py))));
+      }
+      const d = dims(c);
+      c.x = +clamp(rz.px / Math.max(1, W - d.w), 0, 1).toFixed(4);
+      c.y = +clamp(rz.py / Math.max(1, H - d.h), 0, 1).toFixed(4);
+      updateItem(c, el);
+      save();
+    });
+    const endRz = () => { rz = null; };
+    rs.addEventListener("pointerup", endRz);
+    rs.addEventListener("pointercancel", endRz);
+  }
+
+  // Arrastar (e clicar, nos modos Ligar)
   el.addEventListener("pointerdown", (e) => {
-    if (mode === "link" && !e.target.closest("button")) {
+    if (e.target.closest("button, .rs")) return;
+    if (mode === "link") {
       e.preventDefault();
       handleLinkClick(id);
+      return;
     }
-  });
-
-  const grip = el.querySelector(".grip");
-  grip.addEventListener("pointerdown", (e) => {
-    if (mode !== "move" || e.target.closest("button")) return;
+    if (mode !== "move") return;
+    if (e.target.closest("textarea")) return;
+    if (k === "n" && !e.target.closest(".grip")) return;
     const r = board.getBoundingClientRect();
     const p = pos(cur());
-    dragging = { id, dx: e.clientX - r.left - p.x, dy: e.clientY - r.top - p.y };
-    grip.setPointerCapture(e.pointerId);
+    dragging = { id, dx: e.clientX - r.left - p.x, dy: e.clientY - r.top - p.y, sx: e.clientX, sy: e.clientY, moved: false };
+    el.setPointerCapture(e.pointerId);
     el.classList.add("drag");
     el.style.zIndex = ++zTop;
   });
-  grip.addEventListener("pointermove", (e) => {
+  el.addEventListener("pointermove", (e) => {
     if (!dragging || dragging.id !== id) return;
-    const r = board.getBoundingClientRect();
-    const W = Math.max(1, board.clientWidth - NOTE_W);
-    const H = Math.max(1, board.clientHeight - NOTE_H);
-    const x = Math.min(W, Math.max(0, e.clientX - r.left - dragging.dx));
-    const y = Math.min(H, Math.max(0, e.clientY - r.top - dragging.dy));
+    if (!dragging.moved && Math.hypot(e.clientX - dragging.sx, e.clientY - dragging.sy) < 4) return;
+    dragging.moved = true;
     const c = cur();
     if (!c) return;
-    c.x = +(x / W).toFixed(4);
-    c.y = +(y / H).toFixed(4);
-    updateNote(c, el);
+    const d = dims(c);
+    const r = board.getBoundingClientRect();
+    const W = Math.max(1, board.clientWidth - d.w);
+    const H = Math.max(1, board.clientHeight - d.h);
+    c.x = +(clamp(e.clientX - r.left - dragging.dx, 0, W) / W).toFixed(4);
+    c.y = +(clamp(e.clientY - r.top - dragging.dy, 0, H) / H).toFixed(4);
+    updateItem(c, el);
     save();
   });
   const endDrag = () => {
-    if (dragging && dragging.id === id) {
-      dragging = null;
-      el.classList.remove("drag");
+    if (!dragging || dragging.id !== id) return;
+    const pinClick = k === "g" && !dragging.moved;
+    dragging = null;
+    el.classList.remove("drag");
+    if (pinClick) {
+      const c = cur();
+      if (c) { c.c = ((c.c || 0) + 1) % PIN_COLORS.length; save(); }
     }
   };
-  grip.addEventListener("pointerup", endDrag);
-  grip.addEventListener("pointercancel", endDrag);
+  el.addEventListener("pointerup", endDrag);
+  el.addEventListener("pointercancel", endDrag);
 
   return el;
 }
 
-function updateNote(n, el) {
-  const p = pos(n);
-  el.style.transform = `translate(${p.x}px, ${p.y}px) rotate(${tilt(n.i)}deg)`;
-  el.style.background = COLORS[n.c % COLORS.length];
+function updateItem(n, el) {
+  const k = kindOf(n), d = dims(n), p = pos(n);
+  el.style.width = d.w + "px";
+  el.style.height = d.h + "px";
+  el.style.transform = k === "g"
+    ? `translate(${p.x}px, ${p.y}px)`
+    : `translate(${p.x}px, ${p.y}px) rotate(${tilt(n.i)}deg)`;
   el.classList.toggle("sel", linkFrom === n.i);
-  el.querySelector(".who").textContent = n.a || "";
+
   const ta = el.querySelector("textarea");
-  if (document.activeElement !== ta && ta.value !== n.t) ta.value = n.t;
+  if (ta && document.activeElement !== ta && ta.value !== (n.t || "")) ta.value = n.t || "";
+
+  if (k === "n") {
+    el.style.background = NOTE_COLORS[(n.c || 0) % NOTE_COLORS.length];
+    el.querySelector(".who").textContent = n.a || "";
+  } else if (k === "p") {
+    const fs = d.w - 20;
+    const pic = el.querySelector(".pic");
+    pic.style.width = fs + "px";
+    pic.style.height = fs + "px";
+    const img = el.querySelector("img");
+    if (img.dataset.src !== n.u) { img.dataset.src = n.u; img.src = n.u; }
+    layoutImg(img, fs, n.r || 1, n.z || 1, n.ox || 0, n.oy || 0);
+  }
 }
 
-/* ---------- Barbantes ---------- */
+/* ---------- Fios ---------- */
 function makeLink(l) {
   const g = document.createElementNS(SVGNS, "g");
   const mk = (cls) => {
@@ -398,39 +641,36 @@ function makeLink(l) {
 }
 
 function handleLinkClick(id) {
-  if (!linkFrom) {
-    linkFrom = id;
-  } else if (linkFrom === id) {
-    linkFrom = null;
-  } else {
-    const exists = state.l.some(
-      (l) => (l.a === linkFrom && l.b === id) || (l.a === id && l.b === linkFrom)
-    );
-    if (!exists && state.l.length < MAX_LINKS) {
+  if (!linkFrom) { linkFrom = id; render(); updateHint(); return; }
+  if (linkFrom === id) { linkFrom = null; render(); updateHint(); return; }
+  const exists = state.l.some((l) => (l.a === linkFrom && l.b === id) || (l.a === id && l.b === linkFrom));
+  let msg = "Esses dois já estão ligados.";
+  if (!exists) {
+    const lim = limitMsg("link");
+    if (lim) {
+      msg = lim;
+    } else {
       state.l.push({ i: uid(), a: linkFrom, b: id });
       save();
+      msg = "Fio ligado! Já pode mexer nos itens.";
     }
-    linkFrom = null;
   }
-  render();
-  updateHint();
+  setMode("move"); // sai do modo Ligar automaticamente
+  hint.textContent = msg;
 }
 
 /* ---------- Render ---------- */
 function render() {
   const ids = new Set(state.n.map((n) => n.i));
-  for (const [id, el] of noteEls) {
+  for (const [id, el] of itemEls) {
     if (!ids.has(id)) {
       el.remove();
-      noteEls.delete(id);
+      itemEls.delete(id);
       pinEls.get(id)?.remove();
       pinEls.delete(id);
     }
   }
-  for (const n of state.n) {
-    const el = noteEls.get(n.i) || makeNote(n);
-    updateNote(n, el);
-  }
+  for (const n of state.n) updateItem(n, itemEls.get(n.i) || makeItem(n));
   const lids = new Set(state.l.map((l) => l.i));
   for (const [id, els] of linkEls) {
     if (!lids.has(id)) {
@@ -442,109 +682,244 @@ function render() {
   emptyMsg.style.display = state.n.length ? "none" : "grid";
 }
 
-/* ---------- Animação dos barbantes ---------- */
+/* ---------- Animação ---------- */
 function frame(ms) {
   const t = ms / 1000;
 
   for (const n of state.n) {
     const pin = pinEls.get(n.i);
     if (!pin) continue;
-    const p = pos(n);
-    pin.setAttribute("cx", p.x + NOTE_W / 2);
-    pin.setAttribute("cy", p.y + PIN_Y);
-    pin.classList.toggle("sel", linkFrom === n.i);
+    const a = anchor(n);
+    pin.setAttribute("cx", a.x);
+    pin.setAttribute("cy", a.y);
+    if (linkFrom === n.i) pin.style.fill = "#ffffff";
+    else if (kindOf(n) === "g") pin.style.fill = PIN_COLORS[(n.c || 0) % PIN_COLORS.length];
+    else pin.style.fill = "";
   }
 
   for (const l of state.l) {
-    const a = byId(l.a);
-    const b = byId(l.b);
+    const a = byId(l.a), b = byId(l.b);
     if (!a || !b) continue;
-    const pa = pos(a);
-    const pb = pos(b);
-    const ax = pa.x + NOTE_W / 2, ay = pa.y + PIN_Y;
-    const bx = pb.x + NOTE_W / 2, by = pb.y + PIN_Y;
-
+    const pa = anchor(a), pb = anchor(b);
     const els = linkEls.get(l.i) || makeLink(l);
     let an = linkAnim.get(l.i);
-    if (!an) {
-      an = { amp: 30, phase: Math.random() * 6.28, k: "" };
-      linkAnim.set(l.i, an);
-    }
+    if (!an) { an = { amp: 30, phase: Math.random() * 6.28, k: "" }; linkAnim.set(l.i, an); }
 
-    // Se as pontas se moveram, o barbante balança mais.
-    const key = [ax, ay, bx, by].map(Math.round).join(",");
+    const key = [pa.x, pa.y, pb.x, pb.y].map(Math.round).join(",");
     if (an.k && an.k !== key) {
       const o = an.k.split(",").map(Number);
-      const d = Math.abs(ax - o[0]) + Math.abs(ay - o[1]) + Math.abs(bx - o[2]) + Math.abs(by - o[3]);
+      const d = Math.abs(pa.x - o[0]) + Math.abs(pa.y - o[1]) + Math.abs(pb.x - o[2]) + Math.abs(pb.y - o[3]);
       an.amp = Math.min(40, an.amp + d * 0.5);
     }
     an.k = key;
     an.amp *= 0.965;
 
-    const dist = Math.hypot(bx - ax, by - ay);
+    const dist = Math.hypot(pb.x - pa.x, pb.y - pa.y);
     const sag = 22 + dist * 0.16 + Math.sin(t * 1.4 + an.phase) * 3;
     const sway = Math.sin(t * 5 + an.phase) * an.amp + Math.sin(t * 0.8 + an.phase) * 3;
-    const cx = (ax + bx) / 2 + sway;
-    const cy = (ay + by) / 2 + sag;
-    const d = `M${ax},${ay} Q${cx},${cy} ${bx},${by}`;
+    const cx = (pa.x + pb.x) / 2 + sway;
+    const cy = (pa.y + pb.y) / 2 + sag;
+    const d = `M${pa.x},${pa.y} Q${cx},${cy} ${pb.x},${pb.y}`;
     els.shadow.setAttribute("d", d);
     els.string.setAttribute("d", d);
     els.hit.setAttribute("d", d);
   }
-
   requestAnimationFrame(frame);
 }
 
-/* ---------- Barra de ferramentas ---------- */
+/* ---------- Modos e barra de ferramentas ---------- */
 function updateHint() {
   if (mode === "link") {
     hint.textContent = linkFrom
-      ? "Agora toque na segunda nota para esticar o fio."
-      : "Toque na primeira nota que quer ligar.";
+      ? "Agora toque no segundo item. Toque no fundo para voltar."
+      : "Toque no primeiro item que quer ligar. Toque no fundo para voltar.";
   } else if (mode === "cut") {
-    hint.textContent = "Toque em um fio para cortá-lo.";
+    hint.textContent = "Toque em um fio para cortá-lo. Toque no fundo para voltar.";
   } else {
     hint.textContent = "";
   }
 }
-
 function setMode(m) {
   mode = mode === m ? "move" : m;
   linkFrom = null;
   document.body.dataset.mode = mode;
+  document.getElementById("hand").setAttribute("aria-pressed", String(mode === "move"));
   document.getElementById("link").setAttribute("aria-pressed", String(mode === "link"));
   document.getElementById("cut").setAttribute("aria-pressed", String(mode === "cut"));
   updateHint();
   render();
 }
 
+document.getElementById("hand").addEventListener("click", () => { setMode("move"); hint.textContent = ""; });
 document.getElementById("link").addEventListener("click", () => setMode("link"));
 document.getElementById("cut").addEventListener("click", () => setMode("cut"));
 
-document.getElementById("add").addEventListener("click", () => {
-  if (mode !== "move") setMode(mode);
-  if (state.n.length >= MAX_NOTES) {
-    hint.textContent = `Limite de ${MAX_NOTES} notas atingido. Remova alguma para criar outra.`;
-    return;
-  }
-  const n = {
-    i: uid(),
-    x: +(0.25 + Math.random() * 0.5).toFixed(4),
-    y: +(0.25 + Math.random() * 0.4).toFixed(4),
-    t: "",
-    c: Math.floor(Math.random() * COLORS.length),
-    a: me.slice(0, 14)
-  };
-  state.n.push(n);
-  save();
-  render();
-  const el = noteEls.get(n.i);
-  el.style.zIndex = ++zTop;
-  el.querySelector("textarea").focus();
+// Tocar no fundo do quadro volta para o modo mover.
+notesLayer.addEventListener("pointerdown", (e) => {
+  if (e.target === notesLayer && mode !== "move") { setMode("move"); hint.textContent = ""; }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (document.getElementById("crop").classList.contains("open")) closeCrop();
+  else if (mode !== "move") { setMode("move"); hint.textContent = ""; }
 });
 
-document.getElementById("close").addEventListener("click", () => OBR.modal.close(MODAL_ID));
+function randomSpot() {
+  return { x: +(0.2 + Math.random() * 0.6).toFixed(4), y: +(0.25 + Math.random() * 0.45).toFixed(4) };
+}
+function addItem(item) {
+  state.n.push(item);
+  save();
+  render();
+  const el = itemEls.get(item.i);
+  if (el) el.style.zIndex = ++zTop;
+  return el;
+}
 
+document.getElementById("add").addEventListener("click", () => {
+  if (mode !== "move") setMode("move");
+  const lim = limitMsg("item");
+  if (lim) { hint.textContent = lim; return; }
+  const el = addItem({ i: uid(), ...randomSpot(), t: "", c: Math.floor(Math.random() * NOTE_COLORS.length), a: me.slice(0, 14) });
+  el?.querySelector("textarea")?.focus();
+});
+
+document.getElementById("addPin").addEventListener("click", () => {
+  if (mode !== "move") setMode("move");
+  const lim = limitMsg("item");
+  if (lim) { hint.textContent = lim; return; }
+  addItem({ i: uid(), k: "g", ...randomSpot(), c: 0 });
+  hint.textContent = "Pino colocado. Toque nele para trocar a cor e use Ligar para prender um fio.";
+});
+
+/* ---------- Fotos ---------- */
+const cropEl = document.getElementById("crop");
+const cropFrame = document.getElementById("cropFrame");
+const cropImg = document.getElementById("cropImg");
+const cropZoom = document.getElementById("cropZoom");
+const cropOk = document.getElementById("cropOk");
+let crop = null;
+let cropDrag = null;
+
+function paintCrop() {
+  const p = clampPan(crop.r, crop.z, crop.ox, crop.oy);
+  crop.ox = p.ox;
+  crop.oy = p.oy;
+  layoutImg(cropImg, CROP_FS, crop.r, crop.z, crop.ox, crop.oy);
+}
+function openCrop(c) {
+  crop = { ...c };
+  cropImg.src = c.url;
+  cropZoom.value = c.z;
+  cropOk.textContent = c.id ? "Salvar ajuste" : "Colocar no quadro";
+  cropEl.classList.add("open");
+  paintCrop();
+  cropOk.focus();
+}
+function closeCrop() {
+  cropEl.classList.remove("open");
+  crop = null;
+  cropDrag = null;
+}
+
+cropZoom.addEventListener("input", () => { crop.z = +cropZoom.value; paintCrop(); });
+cropFrame.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  crop.z = clamp(crop.z - e.deltaY * 0.002, 1, 4);
+  cropZoom.value = crop.z;
+  paintCrop();
+}, { passive: false });
+cropFrame.addEventListener("pointerdown", (e) => {
+  cropDrag = { sx: e.clientX, sy: e.clientY, ox: crop.ox, oy: crop.oy };
+  cropFrame.setPointerCapture(e.pointerId);
+});
+cropFrame.addEventListener("pointermove", (e) => {
+  if (!cropDrag) return;
+  crop.ox = cropDrag.ox + (e.clientX - cropDrag.sx) / CROP_FS;
+  crop.oy = cropDrag.oy + (e.clientY - cropDrag.sy) / CROP_FS;
+  paintCrop();
+});
+cropFrame.addEventListener("pointerup", () => { cropDrag = null; });
+cropFrame.addEventListener("pointercancel", () => { cropDrag = null; });
+
+document.getElementById("cropCancel").addEventListener("click", closeCrop);
+cropOk.addEventListener("click", () => {
+  if (!crop) return;
+  const vals = { z: +crop.z.toFixed(2), ox: +crop.ox.toFixed(3), oy: +crop.oy.toFixed(3) };
+  if (crop.id) {
+    const c = byId(crop.id);
+    if (c) { Object.assign(c, vals); save(); render(); }
+  } else {
+    const lim = limitMsg("item");
+    if (lim) { hint.textContent = lim; closeCrop(); return; }
+    addItem({ i: uid(), k: "p", ...randomSpot(), w: 160, t: "", u: crop.url, r: +crop.r.toFixed(3), a: me.slice(0, 14), ...vals });
+  }
+  closeCrop();
+});
+
+function probeImage(url) {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve({ w: im.naturalWidth, h: im.naturalHeight });
+    im.onerror = () => reject(new Error("Falha ao carregar a imagem"));
+    im.src = url;
+  });
+}
+
+async function pickFromLibrary() {
+  if (mode !== "move") setMode("move");
+  const lim = limitMsg("item");
+  if (lim) { hint.textContent = lim; return; }
+  let res;
+  try {
+    res = await OBR.assets.downloadImages(false);
+  } catch (e) {
+    console.error(e);
+    hint.textContent = "Não foi possível abrir suas imagens do Owlbear.";
+    return;
+  }
+  if (!res || !res.length) return;
+  const d = res[0];
+  const url = (d.image && d.image.url) || d.url;
+  if (!url) { hint.textContent = "Essa imagem não pôde ser lida."; return; }
+  try {
+    const s = await probeImage(url);
+    openCrop({ id: null, url, r: s.w / s.h, z: 1, ox: 0, oy: 0 });
+  } catch (e) {
+    console.error(e);
+    hint.textContent = "Não consegui carregar essa imagem.";
+  }
+}
+
+const fileInput = document.getElementById("file");
+document.getElementById("photoLib").addEventListener("click", pickFromLibrary);
+document.getElementById("photoPc").addEventListener("click", () => {
+  const lim = limitMsg("item");
+  if (lim) { hint.textContent = lim; return; }
+  fileInput.click();
+});
+fileInput.addEventListener("change", async () => {
+  const f = fileInput.files && fileInput.files[0];
+  fileInput.value = "";
+  if (!f) return;
+  if (f.size > 8 * 1024 * 1024) { hint.textContent = "Imagem muito grande. Use uma de até 8 MB."; return; }
+  try {
+    await OBR.assets.uploadImages([buildImageUpload(f).build()]);
+  } catch (e) {
+    console.error(e);
+    hint.textContent = "Não foi possível enviar a foto para o Owlbear.";
+    return;
+  }
+  hint.textContent = "Agora escolha a foto que você acabou de enviar.";
+  await pickFromLibrary();
+});
+
+/* ---------- Salvar / fechar ---------- */
+document.getElementById("saveBtn").addEventListener("click", () => saveNow());
+document.getElementById("close").addEventListener("click", async () => {
+  if (pending) await saveNow();
+  OBR.modal.close(MODAL_ID);
+});
 window.addEventListener("resize", render);
 
 /* ---------- Início ---------- */
@@ -554,10 +929,12 @@ OBR.onReady(async () => {
   } catch (e) {
     console.error(e);
   }
-
   const md = await OBR.room.getMetadata();
   const s = md[KEY];
-  if (s) state = { n: s.n || [], l: s.l || [] };
+  if (s) {
+    state = { n: s.n || [], l: s.l || [] };
+    setStatus("Quadro carregado");
+  }
   render();
 
   OBR.room.onMetadataChange((md) => {
