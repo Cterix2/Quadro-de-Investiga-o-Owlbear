@@ -1,14 +1,1 @@
-{
-  "name": "Quadro de Investigação",
-  "version": "1.0.2",
-  "manifest_version": 1,
-  "description": "Quadro de cortiça compartilhado: notas de pistas ligadas por barbantes animados.",
-  "author": "Mesa",
-  "icon": "https://cterix2.github.io/Quadro-de-Investiga-o-Owlbear/icon.svg",
-  "action": {
-    "title": "Quadro de Investigação",
-    "icon": "https://cterix2.github.io/Quadro-de-Investiga-o-Owlbear/icon.svg",
-    "popover": "https://cterix2.github.io/Quadro-de-Investiga-o-Owlbear/popover.html",
-    "width": 260,
-    "height": 150
-  }}
+{"name":"Quadro de Investigação","version":"1.0.3","manifest_version":1,"description":"Quadro de cortiça compartilhado com notas e barbantes.","author":"Mesa","icon":"https://cterix2.github.io/Quadro-de-Investiga-o-Owlbear/icon.svg","action":{"title":"Quadro de Investigação","icon":"https://cterix2.github.io/Quadro-de-Investiga-o-Owlbear/icon.svg","popover":"https://cterix2.github.io/Quadro-de-Investiga-o-Owlbear/popover.html","width":260,"height":150}}
