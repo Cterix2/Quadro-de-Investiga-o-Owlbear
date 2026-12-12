@@ -7,6 +7,7 @@
 <style>
   :root {
     --cork: #b88a5b;
+    --wood: #2f2118;
     --frame: #3b2a1c;
     --string: #c8322c;
     --brass: #d9a441;
@@ -18,12 +19,28 @@
   html, body { margin: 0; height: 100%; overflow: hidden; }
   body { font-family: var(--ui-font); background: var(--frame); padding: 10px; }
 
+  /* Janela de visualização (a "câmera") */
   #board {
     position: relative;
     width: 100%;
     height: 100%;
     border-radius: 6px;
     overflow: hidden;
+    background: var(--wood);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  #board.panning { cursor: grabbing; }
+
+  /* Mundo: a cortiça de tamanho fixo que se move e dá zoom */
+  #world {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 2400px;
+    height: 1500px;
+    transform-origin: 0 0;
     background-color: var(--cork);
     background-image:
       radial-gradient(circle at 20% 30%, rgba(255,255,255,.10) 0 2px, transparent 3px),
@@ -31,7 +48,8 @@
       radial-gradient(circle at 40% 80%, rgba(0,0,0,.08) 0 1.5px, transparent 3px),
       radial-gradient(circle at 85% 15%, rgba(255,255,255,.08) 0 1.5px, transparent 3px);
     background-size: 37px 41px, 53px 47px, 29px 31px, 61px 59px;
-    box-shadow: inset 0 0 40px rgba(0,0,0,.35);
+    box-shadow: 0 0 0 6px #5a3f27, 0 12px 40px rgba(0,0,0,.55);
+    border-radius: 3px;
   }
 
   /* ---------- Barra de ferramentas ---------- */
@@ -48,8 +66,9 @@
     padding: 6px;
     border-radius: 10px;
     background: rgba(43, 32, 24, .94);
+    cursor: default;
   }
-  #toolbar button {
+  #toolbar button, #zoomctl button {
     font: inherit;
     font-size: 14px;
     font-weight: 600;
@@ -60,14 +79,32 @@
     padding: 7px 11px;
     cursor: pointer;
   }
-  #toolbar button:hover { background: #5a4533; }
+  #toolbar button:hover:not(:disabled), #zoomctl button:hover { background: #5a4533; }
+  #toolbar button:disabled { opacity: .4; cursor: default; }
   #toolbar button[aria-pressed="true"] { background: var(--string); border-color: #e0605a; color: #fff; }
-  #toolbar button:focus-visible { outline: 2px solid #f1e6d4; outline-offset: 2px; }
+  #toolbar button:focus-visible, #zoomctl button:focus-visible { outline: 2px solid #f1e6d4; outline-offset: 2px; }
+  #toolbar.collapsed .opt { display: none; }
   #hint { font-size: 13px; color: #e6d6bd; padding: 0 6px; max-width: 300px; }
   #status { font-size: 13px; font-weight: 600; color: #bfe3a8; min-width: 92px; }
   #status.busy { color: #f3d27a; }
   #status.error { color: #ff9b94; }
   .sep { width: 1px; align-self: stretch; background: #6b5239; margin: 0 2px; }
+
+  #zoomctl {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 100000;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 6px;
+    border-radius: 10px;
+    background: rgba(43, 32, 24, .94);
+    cursor: default;
+  }
+  #zoomctl button { min-width: 38px; }
+  #zoomLabel { font-size: 13px; font-weight: 600; color: #e6d6bd; min-width: 44px; text-align: center; }
 
   #empty {
     position: absolute;
@@ -77,14 +114,15 @@
     pointer-events: none;
     font-family: var(--note-font);
     font-size: 22px;
-    color: rgba(59, 42, 28, .55);
+    color: rgba(241, 230, 212, .7);
     text-align: center;
     padding: 20px;
   }
 
   /* ---------- Itens do quadro ---------- */
   #notes { position: absolute; inset: 0; }
-  .item { position: absolute; left: 0; top: 0; transition: box-shadow .15s; }
+  .item { position: absolute; left: 0; top: 0; transform-origin: 50% 12px; transition: box-shadow .15s; }
+  .item.drag { will-change: transform; }
   .item.sel { outline: 3px solid var(--string); outline-offset: 2px; }
 
   .note {
@@ -98,7 +136,7 @@
     flex: 0 0 28px;
     display: flex;
     align-items: center;
-    padding: 12px 30px 0 8px;
+    padding: 12px 8px 0 8px;
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -107,7 +145,9 @@
   .who {
     font-family: var(--ui-font);
     font-size: 10px;
-    color: rgba(42, 33, 24, .6);
+    color: var(--ink, #2a2118);
+    opacity: .6;
+    max-width: calc(100% - 130px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -125,8 +165,9 @@
     line-height: 1.3;
     color: var(--ink);
     outline: none;
+    user-select: text;
   }
-  .note textarea::placeholder { color: rgba(42, 33, 24, .4); }
+  .note textarea::placeholder { color: currentColor; opacity: .45; }
 
   .photo {
     background: #fbfaf6;
@@ -154,17 +195,18 @@
     color: var(--ink);
     outline: none;
     cursor: text;
+    user-select: text;
   }
-  .photo .cap::placeholder { color: rgba(42, 33, 24, .35); }
+  .photo .cap::placeholder { color: currentColor; opacity: .4; }
 
   .pinitem { width: 30px; height: 30px; border-radius: 50%; cursor: grab; touch-action: none; }
   .pinitem:hover { background: rgba(255,255,255,.2); }
   .pinitem.drag { cursor: grabbing; }
 
-  /* Botões de excluir / ajustar */
-  .ctl { position: absolute; top: -10px; right: -10px; display: flex; gap: 4px; z-index: 2; }
+  /* Botões do cartão: travar, ajustar, excluir */
+  .ctl { position: absolute; top: -10px; right: -10px; display: flex; gap: 3px; z-index: 2; }
   .ctl button {
-    width: 24px; height: 24px;
+    width: 22px; height: 22px;
     border-radius: 50%;
     border: 1px solid #6b5239;
     background: #2b2018;
@@ -177,8 +219,13 @@
   }
   .ctl button:hover { background: var(--string); border-color: #e0605a; color: #fff; }
   .ctl button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-  .pinitem .ctl { top: -12px; right: -14px; }
+  .pinitem .ctl { top: -12px; right: -26px; }
   .pinitem .ctl button { width: 20px; height: 20px; font-size: 10px; }
+
+  .item.locked { cursor: default; }
+  .locked .grip, .locked.photo, .locked.pinitem { cursor: default; }
+  .locked .del, .locked .edit, .locked .rs { display: none; }
+  .locked .lock { background: var(--string); border-color: #e0605a; }
 
   .col {
     position: absolute;
@@ -198,7 +245,7 @@
     touch-action: none;
     background: linear-gradient(135deg, transparent 52%, rgba(0,0,0,.4) 52% 60%, transparent 60% 72%, rgba(0,0,0,.4) 72% 80%, transparent 80%);
   }
-  body:not([data-mode="move"]) .rs { display: none; }
+  body:not([data-mode="move"]) .rs, body:not([data-mode="move"]) .ctl { display: none; }
 
   body[data-mode="link"] .item { cursor: pointer; }
   body[data-mode="link"] .item textarea { pointer-events: none; }
@@ -206,16 +253,18 @@
   body[data-mode="cut"] .item { cursor: not-allowed; }
 
   /* ---------- Barbantes ---------- */
-  #strings { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  #strings { position: absolute; left: 0; top: 0; width: 2400px; height: 1500px; pointer-events: none; overflow: visible; }
   .string { fill: none; stroke: var(--string); stroke-width: 2.6; stroke-linecap: round; }
   .shadow { fill: none; stroke: rgba(0,0,0,.28); stroke-width: 2.6; stroke-linecap: round; transform: translate(3px, 5px); }
   .hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: none; }
   body[data-mode="cut"] .hit { pointer-events: stroke; cursor: pointer; }
   body[data-mode="cut"] g:hover > .string { stroke: #fff; stroke-width: 3.4; }
+  .preview { fill: none; stroke: #fff; stroke-width: 2.6; stroke-dasharray: 7 6; stroke-linecap: round; opacity: .9; }
+  .item.tgt { outline: 3px dashed #fff; outline-offset: 2px; }
   .pin { fill: var(--brass); stroke: rgba(0,0,0,.55); stroke-width: 1.5; filter: drop-shadow(1px 2px 1px rgba(0,0,0,.45)); }
 
-  /* ---------- Ferramenta de enquadrar foto ---------- */
-  #crop {
+  /* ---------- Janelas (enquadrar foto e backup) ---------- */
+  .overlay {
     position: fixed;
     inset: 0;
     z-index: 200000;
@@ -224,17 +273,29 @@
     background: rgba(0,0,0,.65);
     padding: 12px;
   }
-  #crop.open { display: grid; }
-  #cropPanel {
-    width: min(360px, 100%);
+  .overlay.open { display: grid; }
+  .panel {
+    width: min(380px, 100%);
+    max-height: 100%;
+    overflow: auto;
     background: #2b2018;
     color: #f1e6d4;
     border-radius: 12px;
     padding: 16px;
     box-shadow: 0 12px 40px rgba(0,0,0,.5);
   }
-  #cropPanel h2 { margin: 0 0 4px; font-size: 17px; }
-  #cropPanel p { margin: 0 0 12px; font-size: 13px; color: #d8c8ae; }
+  .panel h2 { margin: 0 0 4px; font-size: 17px; }
+  .panel p { margin: 0 0 12px; font-size: 13px; color: #d8c8ae; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 10px; }
+  .row.start { justify-content: flex-start; }
+  .row button {
+    font: inherit; font-weight: 600; font-size: 14px;
+    border-radius: 7px; padding: 8px 14px; cursor: pointer;
+    border: 1px solid #6b5239; background: #4a3727; color: #f1e6d4;
+  }
+  .row button.primary { background: var(--string); border-color: #e0605a; color: #fff; }
+  .row button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
   #cropFrame {
     position: relative;
     width: 300px; height: 300px;
@@ -249,51 +310,169 @@
     user-select: none;
   }
   #cropImg { position: absolute; max-width: none; pointer-events: none; }
-  #cropPanel label { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-bottom: 14px; }
+  .panel label { display: flex; align-items: center; gap: 10px; font-size: 13px; }
   #cropZoom { flex: 1; accent-color: #c8322c; }
-  .row { display: flex; gap: 8px; justify-content: flex-end; }
-  .row button {
-    font: inherit; font-weight: 600; font-size: 14px;
-    border-radius: 7px; padding: 8px 14px; cursor: pointer;
-    border: 1px solid #6b5239; background: #4a3727; color: #f1e6d4;
+
+  #backupText {
+    width: 100%;
+    height: 150px;
+    resize: vertical;
+    border-radius: 8px;
+    border: 1px solid #6b5239;
+    background: #1d1712;
+    color: #e6d6bd;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 12px;
+    padding: 8px;
   }
-  .row button.primary { background: var(--string); border-color: #e0605a; color: #fff; }
-  .row button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #bkMsg { min-height: 18px; margin-top: 8px; font-size: 13px; color: #f3d27a; }
+  #bkMsg.ok { color: #bfe3a8; }
+  #bkMsg.err { color: #ff9b94; }
+
+  /* ---------- Menu de cores ---------- */
+  #colorMenu {
+    position: absolute;
+    z-index: 100001;
+    min-width: 150px;
+    padding: 6px;
+    border-radius: 10px;
+    background: rgba(43, 32, 24, .97);
+    box-shadow: 0 8px 24px rgba(0,0,0,.5);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    cursor: default;
+  }
+  #colorMenu[hidden] { display: none; }
+  #colorMenu button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: #f1e6d4;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 7px 10px;
+    cursor: pointer;
+    text-align: left;
+  }
+  #colorMenu button:hover { background: #4a3727; }
+  #colorMenu button[aria-checked="true"] { border-color: #e0605a; }
+  #colorMenu button:focus-visible { outline: 2px solid #f1e6d4; outline-offset: 1px; }
+  #colorMenu .sw { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); flex: none; }
+
+  /* ---------- Inspeção em 3D ---------- */
+  #insp {
+    background: radial-gradient(ellipse at 50% 42%, rgba(38,28,20,.82), rgba(0,0,0,.94) 75%);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    padding: 0;
+  }
+  #insp.open { display: block; }
+  #inspStage {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    perspective: 1500px;
+    overflow: hidden;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  #inspStage:active { cursor: grabbing; }
+  .obj3d { position: relative; transform-style: preserve-3d; will-change: transform; }
+  .face {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.12);
+  }
+  .face::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,var(--shade, 0)); pointer-events: none; }
+  .face.front { transform: translateZ(calc(var(--d) / 2)); }
+  .face.back { transform: rotateY(180deg) translateZ(calc(var(--d) / 2)); }
+  .side { position: absolute; }
+  .inspShadow {
+    position: absolute;
+    width: 340px;
+    height: 34px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(0,0,0,.9), transparent 70%);
+    filter: blur(6px);
+    pointer-events: none;
+  }
+  #inspBar {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(560px, calc(100% - 20px));
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(43, 32, 24, .94);
+    color: #e6d6bd;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  #inspBar .row { justify-content: center; }
 
   @media (prefers-reduced-motion: reduce) { .item { transition: none; } }
 </style>
 </head>
 <body data-mode="move">
   <div id="board">
+    <div id="world">
+      <div id="notes"></div>
+      <svg id="strings" aria-hidden="true">
+        <g id="gStrings"></g>
+        <g id="gPins"></g>
+      </svg>
+    </div>
     <div id="empty">O quadro está vazio.<br>Toque em “Nova nota” para pregar a primeira pista.</div>
-    <div id="notes"></div>
-    <svg id="strings" aria-hidden="true">
-      <g id="gStrings"></g>
-      <g id="gPins"></g>
-    </svg>
+
+    <div id="colorMenu" role="menu" aria-label="Escolher cor" hidden></div>
 
     <div id="toolbar">
       <button id="hand" type="button" aria-pressed="true" title="Voltar a mover e editar">✋ Mover</button>
-      <span class="sep"></span>
-      <button id="add" type="button">Nova nota</button>
-      <button id="addPin" type="button">Novo pino</button>
-      <button id="photoPc" type="button">Foto do PC</button>
-      <button id="photoLib" type="button">Foto da biblioteca</button>
-      <span class="sep"></span>
-      <button id="link" type="button" aria-pressed="false">Ligar</button>
-      <button id="cut" type="button" aria-pressed="false">Cortar fio</button>
-      <span class="sep"></span>
-      <button id="saveBtn" type="button">Salvar</button>
+      <button id="tbToggle" type="button" aria-expanded="true" title="Mostrar ou esconder as ferramentas">☰</button>
+      <span class="sep opt"></span>
+      <button class="opt" id="add" type="button">Nova nota</button>
+      <button class="opt" id="addPin" type="button">Novo pino</button>
+      <button class="opt" id="photoPc" type="button">Foto do PC</button>
+      <button class="opt" id="photoLib" type="button">Foto da biblioteca</button>
+      <span class="sep opt"></span>
+      <button class="opt" id="link" type="button" aria-pressed="false">Ligar</button>
+      <button class="opt" id="cut" type="button" aria-pressed="false">Cortar fio</button>
+      <span class="sep opt"></span>
+      <button class="opt" id="undo" type="button" title="Desfazer (Ctrl+Z)">↶ Desfazer</button>
+      <button class="opt" id="redo" type="button" title="Refazer (Ctrl+Y)">↷ Refazer</button>
+      <span class="sep opt"></span>
+      <button class="opt" id="backupBtn" type="button">Backup</button>
+      <button class="opt" id="saveBtn" type="button">Salvar</button>
       <span id="status" role="status"></span>
       <span id="hint" role="status"></span>
       <button id="close" type="button">Fechar</button>
     </div>
+
+    <div id="zoomctl">
+      <button id="zoomOut" type="button" aria-label="Diminuir o zoom">−</button>
+      <span id="zoomLabel" role="status">100%</span>
+      <button id="zoomIn" type="button" aria-label="Aumentar o zoom">＋</button>
+      <button id="zoomFit" type="button" title="Mostrar o quadro inteiro">Ver tudo</button>
+    </div>
   </div>
 
   <input type="file" id="file" accept="image/*" hidden>
+  <input type="file" id="bkFile" accept=".json,application/json,text/plain" hidden>
 
-  <div id="crop" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
-    <div id="cropPanel">
+  <div id="crop" class="overlay" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
+    <div class="panel">
       <h2 id="cropTitle">Ajustar foto</h2>
       <p>Arraste a foto para enquadrar e use o controle para aproximar.</p>
       <div id="cropFrame"><img id="cropImg" alt="Pré-visualização da foto" draggable="false"></div>
@@ -305,27 +484,75 @@
     </div>
   </div>
 
+  <div id="backup" class="overlay" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
+    <div class="panel">
+      <h2 id="backupTitle">Backup do quadro</h2>
+      <p>Guarde o texto abaixo (baixando ou copiando) para ter uma cópia deste quadro. Para restaurar, escolha um arquivo ou cole o texto aqui e confirme.</p>
+      <textarea id="backupText" spellcheck="false" aria-label="Texto do backup"></textarea>
+      <div class="row start">
+        <button id="bkDownload" type="button">Baixar arquivo</button>
+        <button id="bkCopy" type="button">Copiar texto</button>
+        <button id="bkPick" type="button">Escolher arquivo…</button>
+      </div>
+      <div id="bkMsg" role="status"></div>
+      <div class="row">
+        <button id="bkClose" type="button">Fechar</button>
+        <button id="bkRestore" type="button" class="primary">Restaurar do texto</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="insp" class="overlay" role="dialog" aria-modal="true" aria-label="Inspecionar em 3D">
+    <div id="inspStage"></div>
+    <div id="inspBar">
+      <div>Arraste para girar em qualquer direção · Shift ou botão direito para mover · roda do mouse ou pinça para zoom · duas vezes rápido para zerar</div>
+      <div class="row">
+        <button id="inspFlip" type="button">Virar</button>
+        <button id="inspRollL" type="button" aria-label="Girar no sentido anti-horário">↺</button>
+        <button id="inspRollR" type="button" aria-label="Girar no sentido horário">↻</button>
+        <button id="inspReset" type="button">Zerar</button>
+        <button id="inspClose" type="button" class="primary">Fechar</button>
+      </div>
+    </div>
+  </div>
+
 <script type="module">
 import OBR, { buildImageUpload } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3/+esm";
 
-const KEY = "com.quadro-investigacao/board";
+const OLD_KEY = "com.quadro-investigacao/board"; // formato antigo (um bloco único)
 const MODAL_ID = "com.quadro-investigacao/modal";
+const WORLD_W = 2400, WORLD_H = 1500;
+const MIN_Z = 0.2, MAX_Z = 3;
 const MAX_ITEMS = 50, MAX_LINKS = 100, MAX_BYTES = 13500;
 const NOTE_COLORS = ["#fff3a3", "#ffc9d6", "#bfe3ff", "#c9f2c1", "#ffd9a8"];
 const PIN_COLORS = ["#d33a32", "#2f6fd0", "#2f9e55", "#e0b020", "#f4efe6"];
 const CROP_FS = 300;
+
+// Paleta de cores do menu (notas, molduras de foto e pinos).
+const PALETTE = [
+  { id: "az", name: "Azul",     paper: "#a9d3f5", ink: "#12263a", pin: "#2f6fd0", edge: "#7fb0d8" },
+  { id: "pr", name: "Preto",    paper: "#2a2724", ink: "#f1e6d4", pin: "#1c1a18", edge: "#12100f" },
+  { id: "br", name: "Branco",   paper: "#fbfaf6", ink: "#2a2118", pin: "#f4efe6", edge: "#d9d4c4" },
+  { id: "bg", name: "Bege",     paper: "#eadcb8", ink: "#2a2118", pin: "#d9c49a", edge: "#c8b88f" },
+  { id: "vm", name: "Vermelho", paper: "#c2362f", ink: "#ffffff", pin: "#d33a32", edge: "#8f221d" }
+];
+const PHOTO_DEFAULT = { paper: "#fbfaf6", ink: "#2a2118", edge: "#d9d4c4" };
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SVGNS = "http://www.w3.org/2000/svg";
 
 const board = document.getElementById("board");
+const world = document.getElementById("world");
 const notesLayer = document.getElementById("notes");
 const gStrings = document.getElementById("gStrings");
 const gPins = document.getElementById("gPins");
 const hint = document.getElementById("hint");
 const statusEl = document.getElementById("status");
 const emptyMsg = document.getElementById("empty");
+const toolbar = document.getElementById("toolbar");
 
 // Estado compartilhado. n = itens (notas, fotos, pinos) e l = fios.
-// k: "n" nota (padrão) | "p" foto | "g" pino. x/y são frações (0 a 1) da área livre do quadro.
+// k: "n" nota (padrão) | "p" foto | "g" pino. lk: 1 = travado.
+// x/y são frações (0 a 1) da área livre do quadro (2400 x 1500).
 let state = { n: [], l: [] };
 let mode = "move";
 let linkFrom = null;
@@ -359,10 +586,7 @@ function dims(n) {
 }
 function pos(n) {
   const d = dims(n);
-  return {
-    x: n.x * Math.max(0, board.clientWidth - d.w),
-    y: n.y * Math.max(0, board.clientHeight - d.h)
-  };
+  return { x: n.x * Math.max(0, WORLD_W - d.w), y: n.y * Math.max(0, WORLD_H - d.h) };
 }
 function anchor(n) {
   const p = pos(n), d = dims(n), k = kindOf(n);
@@ -370,31 +594,221 @@ function anchor(n) {
   return { x: p.x + d.w / 2, y: p.y + (k === "p" ? 7 : 10) };
 }
 
-/* ---------- Salvar / sincronizar ---------- */
+/* ---------- Câmera (zoom e movimento; só local, não sincroniza) ---------- */
+const cam = { x: 0, y: 0, z: 0.5 };
+const zoomLabel = document.getElementById("zoomLabel");
+
+function applyCam() {
+  const vw = board.clientWidth, vh = board.clientHeight;
+  cam.x = clamp(cam.x, 120 - WORLD_W * cam.z, vw - 120);
+  cam.y = clamp(cam.y, 120 - WORLD_H * cam.z, vh - 120);
+  world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`;
+  zoomLabel.textContent = Math.round(cam.z * 100) + "%";
+}
+function zoomAt(cx, cy, nz) {
+  nz = clamp(nz, MIN_Z, MAX_Z);
+  const wx = (cx - cam.x) / cam.z, wy = (cy - cam.y) / cam.z;
+  cam.z = nz;
+  cam.x = cx - wx * nz;
+  cam.y = cy - wy * nz;
+  applyCam();
+}
+function fitView() {
+  const vw = board.clientWidth, vh = board.clientHeight;
+  const z = clamp(Math.min(vw / WORLD_W, vh / WORLD_H), MIN_Z, 1);
+  cam.z = z;
+  cam.x = (vw - WORLD_W * z) / 2;
+  cam.y = (vh - WORLD_H * z) / 2;
+  applyCam();
+}
+function toWorld(e) {
+  const r = board.getBoundingClientRect();
+  return { x: (e.clientX - r.left - cam.x) / cam.z, y: (e.clientY - r.top - cam.y) / cam.z };
+}
+
+board.addEventListener("wheel", (e) => {
+  if (e.target.closest("#toolbar, textarea")) return;
+  e.preventDefault();
+  const r = board.getBoundingClientRect();
+  zoomAt(e.clientX - r.left, e.clientY - r.top, cam.z * Math.exp(-e.deltaY * 0.0015));
+}, { passive: false });
+
+document.getElementById("zoomIn").addEventListener("click", () => zoomAt(board.clientWidth / 2, board.clientHeight / 2, cam.z * 1.25));
+document.getElementById("zoomOut").addEventListener("click", () => zoomAt(board.clientWidth / 2, board.clientHeight / 2, cam.z / 1.25));
+document.getElementById("zoomFit").addEventListener("click", fitView);
+
+// Arrastar o fundo move a câmera; dois dedos dão zoom (pinça).
+const bgPtrs = new Map();
+let pan = null;
+let pinch = null;
+
+function startPinch() {
+  const r = board.getBoundingClientRect();
+  const [a, b] = [...bgPtrs.values()];
+  const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+  pinch = {
+    d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    z: cam.z,
+    wx: (mx - cam.x) / cam.z,
+    wy: (my - cam.y) / cam.z
+  };
+}
+board.addEventListener("pointerdown", (e) => {
+  if (e.target.closest(".item, #toolbar, #zoomctl, #colorMenu, .hit")) return;
+  if (mode !== "move") { setMode("move"); hint.textContent = ""; return; }
+  bgPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  board.setPointerCapture(e.pointerId);
+  if (bgPtrs.size === 1) {
+    pan = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y };
+    board.classList.add("panning");
+  } else if (bgPtrs.size === 2) {
+    pan = null;
+    startPinch();
+  }
+});
+board.addEventListener("pointermove", (e) => {
+  if (!bgPtrs.has(e.pointerId)) return;
+  bgPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && bgPtrs.size >= 2) {
+    const r = board.getBoundingClientRect();
+    const [a, b] = [...bgPtrs.values()];
+    const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+    const nz = clamp(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, MIN_Z, MAX_Z);
+    cam.z = nz;
+    cam.x = mx - pinch.wx * nz;
+    cam.y = my - pinch.wy * nz;
+    applyCam();
+  } else if (pan) {
+    cam.x = pan.cx + (e.clientX - pan.sx);
+    cam.y = pan.cy + (e.clientY - pan.sy);
+    applyCam();
+  }
+});
+function endBg(e) {
+  if (!bgPtrs.has(e.pointerId)) return;
+  bgPtrs.delete(e.pointerId);
+  if (bgPtrs.size < 2) pinch = null;
+  if (bgPtrs.size === 0) {
+    pan = null;
+    board.classList.remove("panning");
+  } else if (bgPtrs.size === 1 && !pan) {
+    const p = [...bgPtrs.values()][0];
+    pan = { sx: p.x, sy: p.y, cx: cam.x, cy: cam.y };
+  }
+}
+board.addEventListener("pointerup", endBg);
+board.addEventListener("pointercancel", endBg);
+
+/* ---------- Salvar / sincronizar ----------
+   Cada nota, foto, pino e fio é gravado em uma chave própria da sala. Assim, vários
+   jogadores editam ao mesmo tempo e só há conflito se dois mexerem no MESMO item. */
+const canon = (o) => JSON.stringify(o, Object.keys(o).sort());
+const metaKey = (k) => "quadro." + k.replace(":", ".");
+let synced = new Map();  // o que está gravado na sala: "i:id" ou "l:id" -> json
+let base = new Map();    // histórico: estado depois da minha última ação
+const recent = new Map(); // o que EU gravei há pouco: avisos atrasados da sala não podem desfazer isso
+const RECENT_MS = 2500;
+let reconcileTimer = null;
+const seenVals = new Map(); // valores antigos que já vi de cada item (para reconhecer avisos atrasados)
+function noteSeen(k, v) {
+  if (v == null) return;
+  let a = seenVals.get(k);
+  if (!a) { a = []; seenVals.set(k, a); }
+  if (!a.includes(v)) { a.push(v); if (a.length > 8) a.shift(); }
+}
+
+function snapMap() {
+  const m = new Map();
+  for (const n of state.n) m.set("i:" + n.i, canon(n));
+  for (const l of state.l) m.set("l:" + l.i, canon(l));
+  return m;
+}
+function readRemote(md) {
+  const m = new Map();
+  for (const [key, val] of Object.entries(md || {})) {
+    if (!val || typeof val !== "object") continue;
+    if (key.startsWith("quadro.i.")) {
+      if (typeof val.i === "string" && typeof val.x === "number" && typeof val.y === "number") m.set("i:" + key.slice(9), canon(val));
+    } else if (key.startsWith("quadro.l.")) {
+      if (typeof val.i === "string" && typeof val.a === "string" && typeof val.b === "string") m.set("l:" + key.slice(9), canon(val));
+    }
+  }
+  return m;
+}
+function applyMap(m) {
+  const n = [], l = [];
+  const seenN = new Set(), seenL = new Set();
+  for (const old of state.n) {
+    const v = m.get("i:" + old.i);
+    if (v) { n.push(JSON.parse(v)); seenN.add(old.i); }
+  }
+  for (const old of state.l) {
+    const v = m.get("l:" + old.i);
+    if (v) { l.push(JSON.parse(v)); seenL.add(old.i); }
+  }
+  for (const [k, v] of m) {
+    if (k.startsWith("i:") && !seenN.has(k.slice(2))) n.push(JSON.parse(v));
+    else if (k.startsWith("l:") && !seenL.has(k.slice(2))) l.push(JSON.parse(v));
+  }
+  state = { n, l };
+  render();
+}
+
 function setStatus(text, cls = "") {
   statusEl.textContent = text;
   statusEl.className = cls;
 }
+function showSaved() {
+  const hhmm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  setStatus(`Salvo às ${hhmm}`);
+}
+function hasUnsynced() {
+  const cur = snapMap();
+  if (cur.size !== synced.size) return true;
+  for (const [k, v] of cur) if (synced.get(k) !== v) return true;
+  return false;
+}
 
-async function doSave() {
+async function realSave() {
   lastSave = Date.now();
+  const cur = snapMap();
+  const update = {};
+  const sent = [];
+  for (const [k, v] of cur) {
+    if (synced.get(k) !== v) { update[metaKey(k)] = JSON.parse(v); sent.push([k, v]); }
+  }
+  for (const k of synced.keys()) {
+    if (!cur.has(k)) { update[metaKey(k)] = undefined; sent.push([k, null]); }
+  }
+  if (!sent.length) { pending = false; showSaved(); return; }
   setStatus("Salvando…", "busy");
+  for (const [k, v] of sent) { recent.set(k, { v, t: Date.now() }); noteSeen(k, v); }
   try {
-    await OBR.room.setMetadata({ [KEY]: state });
-    pending = false;
-    const hhmm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-    setStatus(`Salvo às ${hhmm}`);
+    await OBR.room.setMetadata(update);
+    for (const [k, v] of sent) {
+      if (v === null) synced.delete(k); else synced.set(k, v);
+      recent.set(k, { v, t: Date.now() });
+    }
+    pending = hasUnsynced();
+    if (!pending) showSaved();
   } catch (e) {
     console.error(e);
+    for (const [k] of sent) recent.delete(k);
     setStatus("Erro ao salvar", "error");
     hint.textContent = "Não foi possível salvar. O limite de dados da sala pode ter sido atingido: remova alguns itens ou fios.";
   }
+}
+let saving = Promise.resolve();
+function doSave() {
+  saving = saving.then(realSave, realSave); // uma gravação por vez, em ordem
+  return saving;
 }
 function save() {
   pending = true;
   setStatus("Alterações pendentes…", "busy");
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(doSave, Math.max(0, 150 - (Date.now() - lastSave)));
+  saveTimer = setTimeout(doSave, Math.max(0, 120 - (Date.now() - lastSave)));
+  histSchedule();
 }
 function saveNow() {
   clearTimeout(saveTimer);
@@ -407,12 +821,161 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushIfPending();
 });
 
+// Mudanças feitas por outros jogadores entram aqui. O que eu mudei e ainda não gravei tem prioridade.
+// Avisos atrasados da sala (que repetem um valor antigo do que EU acabei de gravar) são ignorados.
+function mergeRemote(md) {
+  histFlush();
+  const now = Date.now();
+  const remote = readRemote(md);
+  const cur = snapMap();
+  const next = new Map(cur);
+  const keep = new Map(); // itens cujo aviso da sala era atrasado: vale o que eu gravei
+  let changed = false;
+  let deferred = false;
+
+  const fresh = (k) => {
+    const r = recent.get(k);
+    if (!r) return null;
+    if (now - r.t > RECENT_MS) { recent.delete(k); return null; }
+    return r;
+  };
+
+  for (const [k, v] of remote) {
+    const r = fresh(k);
+    if (r) {
+      if (r.v === v) continue;                                  // é o que eu mesmo gravei
+      const old = seenVals.get(k);
+      if (old && old.includes(v)) { keep.set(k, r.v); continue; } // eco atrasado de um valor antigo
+      // valor novo, de outra pessoa: segue o fluxo normal
+    }
+    const local = cur.get(k);
+    const was = synced.get(k);
+    if (local !== undefined && local !== was) continue;      // tenho edição local pendente
+    if (local === undefined && was !== undefined) continue;  // apaguei localmente, ainda não gravei
+    if (local !== v) {
+      next.set(k, v); base.set(k, v); changed = true;
+      noteSeen(k, v);
+      if (local === undefined && k.startsWith("i:")) pinDrop.set(k.slice(2), performance.now());
+    }
+  }
+  for (const [k, was] of synced) {
+    if (remote.has(k)) continue;
+    const r = fresh(k);
+    if (r) {
+      if (r.v !== null) { keep.set(k, r.v); deferred = true; } // pode ser aviso atrasado: confere daqui a pouco
+      continue;
+    }
+    const local = cur.get(k);
+    if (local !== undefined && local === was) { next.delete(k); base.delete(k); changed = true; } // alguém apagou
+  }
+
+  const ns = new Map(remote);
+  for (const [k, v] of keep) {
+    if (v === null) ns.delete(k); else ns.set(k, v);
+  }
+  synced = ns;
+
+  if (changed) {
+    applyMap(next);
+    if (linkFrom && !byId(linkFrom)) { linkFrom = null; updateHint(); }
+  }
+  if (deferred) {
+    clearTimeout(reconcileTimer);
+    reconcileTimer = setTimeout(async () => {
+      try { mergeRemote(await OBR.room.getMetadata()); } catch (e) { console.error(e); }
+    }, RECENT_MS + 300);
+  }
+}
+
+function approxBytes() {
+  let t = 0;
+  for (const [k, v] of snapMap()) t += k.length + v.length + 14;
+  return t;
+}
 function limitMsg(what) {
   if (what === "item" && state.n.length >= MAX_ITEMS) return `Limite de ${MAX_ITEMS} itens atingido.`;
   if (what === "link" && state.l.length >= MAX_LINKS) return `Limite de ${MAX_LINKS} fios atingido.`;
-  if (JSON.stringify(state).length > MAX_BYTES) return "A sala está perto do limite de dados do Owlbear. Remova alguns itens.";
+  if (approxBytes() > MAX_BYTES) return "A sala está perto do limite de dados do Owlbear. Remova alguns itens.";
   return "";
 }
+
+/* ---------- Desfazer / refazer ----------
+   Cada passo guarda só o que EU mudei, então desfazer não apaga o trabalho dos outros jogadores. */
+const hist = { stack: [], ptr: 0, timer: null };
+const undoBtn = document.getElementById("undo");
+const redoBtn = document.getElementById("redo");
+
+function updateHistBtns() {
+  undoBtn.disabled = hist.ptr <= 0;
+  redoBtn.disabled = hist.ptr >= hist.stack.length;
+}
+function histReset() {
+  clearTimeout(hist.timer);
+  hist.timer = null;
+  hist.stack = [];
+  hist.ptr = 0;
+  base = snapMap();
+  updateHistBtns();
+}
+function histCommit() {
+  hist.timer = null;
+  const cur = snapMap();
+  const changes = [];
+  for (const [k, v] of cur) {
+    if (base.get(k) !== v) changes.push({ k, before: base.has(k) ? base.get(k) : null, after: v });
+  }
+  for (const [k, v] of base) {
+    if (!cur.has(k)) changes.push({ k, before: v, after: null });
+  }
+  base = cur;
+  if (!changes.length) return;
+  hist.stack = hist.stack.slice(0, hist.ptr);
+  hist.stack.push(changes);
+  if (hist.stack.length > 60) hist.stack.shift();
+  hist.ptr = hist.stack.length;
+  updateHistBtns();
+}
+function histSchedule() {
+  clearTimeout(hist.timer);
+  hist.timer = setTimeout(histCommit, 400); // agrupa mudanças seguidas (arrastar, digitar)
+}
+function histFlush() {
+  if (hist.timer) { clearTimeout(hist.timer); histCommit(); }
+}
+function applyPatch(changes, dir) {
+  const m = snapMap();
+  for (const c of changes) {
+    const v = dir === "undo" ? c.before : c.after;
+    if (v === null) m.delete(c.k); else m.set(c.k, v);
+  }
+  linkFrom = null;
+  applyMap(m);
+  base = snapMap();
+  save();
+}
+function undo() {
+  histFlush();
+  if (hist.ptr <= 0) return;
+  hist.ptr--;
+  applyPatch(hist.stack[hist.ptr], "undo");
+  updateHistBtns();
+}
+function redo() {
+  histFlush();
+  if (hist.ptr >= hist.stack.length) return;
+  applyPatch(hist.stack[hist.ptr], "redo");
+  hist.ptr++;
+  updateHistBtns();
+}
+undoBtn.addEventListener("click", undo);
+redoBtn.addEventListener("click", redo);
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || insp) return;
+  if (e.target.closest && e.target.closest("textarea, input")) return;
+  const k = e.key.toLowerCase();
+  if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
+});
 
 /* ---------- Enquadramento de foto (zoom + posição) ---------- */
 function coverSize(r, z) {
@@ -435,22 +998,26 @@ function layoutImg(img, fs, r, z, ox, oy) {
 }
 
 /* ---------- Criar e atualizar itens ---------- */
+const LOCK_BTN = '<button class="lock" type="button" aria-label="Travar ou destravar no lugar">🔓</button>';
+const PAL_BTN = '<button class="pal" type="button" title="Escolher a cor" aria-label="Escolher a cor" aria-haspopup="menu">🎨</button>';
+const INSP_BTN = '<button class="insp" type="button" title="Inspecionar em 3D" aria-label="Inspecionar em 3D">🔍</button>';
 const NOTE_HTML =
   '<div class="grip"><span class="who"></span></div>' +
-  '<div class="ctl"><button class="del" type="button" title="Excluir nota" aria-label="Excluir nota">✕</button></div>' +
+  '<div class="ctl">' + LOCK_BTN + PAL_BTN + INSP_BTN + '<button class="del" type="button" title="Excluir nota" aria-label="Excluir nota">✕</button></div>' +
   '<textarea maxlength="200" placeholder="Escreva uma pista…"></textarea>' +
-  '<button class="col" type="button" title="Mudar a cor" aria-label="Mudar a cor da nota"></button>' +
   '<div class="rs" title="Arraste para mudar o tamanho"></div>';
 const PHOTO_HTML =
   '<div class="pic"><img alt="" draggable="false"></div>' +
-  '<div class="ctl"><button class="edit" type="button" title="Ajustar foto" aria-label="Ajustar foto">✎</button>' +
+  '<div class="ctl">' + LOCK_BTN + PAL_BTN + INSP_BTN + '<button class="edit" type="button" title="Ajustar foto" aria-label="Ajustar foto">✎</button>' +
   '<button class="del" type="button" title="Excluir foto" aria-label="Excluir foto">✕</button></div>' +
   '<textarea class="cap" maxlength="40" placeholder="Legenda…"></textarea>' +
   '<div class="rs" title="Arraste para mudar o tamanho"></div>';
 const PIN_HTML =
-  '<div class="ctl"><button class="del" type="button" title="Excluir pino" aria-label="Excluir pino">✕</button></div>';
+  '<div class="ctl">' + LOCK_BTN + '<button class="del" type="button" title="Excluir pino" aria-label="Excluir pino">✕</button></div>';
 
 function removeItem(id) {
+  const c = byId(id);
+  if (!c || c.lk) return;
   state.n = state.n.filter((x) => x.i !== id);
   state.l = state.l.filter((x) => x.a !== id && x.b !== id);
   if (linkFrom === id) linkFrom = null;
@@ -468,6 +1035,7 @@ function makeItem(n) {
   el.innerHTML = k === "n" ? NOTE_HTML : k === "p" ? PHOTO_HTML : PIN_HTML;
   notesLayer.appendChild(el);
   itemEls.set(id, el);
+  el.dataset.id = id;
 
   const pin = document.createElementNS(SVGNS, "circle");
   pin.setAttribute("r", k === "g" ? "10" : "7");
@@ -487,22 +1055,24 @@ function makeItem(n) {
 
   el.querySelector(".del").addEventListener("click", () => removeItem(id));
 
-  const colBtn = el.querySelector(".col");
-  if (colBtn) {
-    colBtn.addEventListener("click", () => {
-      const c = cur();
-      if (!c) return;
-      c.c = ((c.c || 0) + 1) % NOTE_COLORS.length;
-      updateItem(c, el);
-      save();
-    });
-  }
+  el.querySelector(".lock").addEventListener("click", () => {
+    const c = cur();
+    if (!c) return;
+    if (c.lk) delete c.lk; else c.lk = 1;
+    updateItem(c, el);
+    save();
+  });
+
+  const palBtn = el.querySelector(".pal");
+  if (palBtn) palBtn.addEventListener("click", () => toggleColorMenu(id, palBtn));
+  const inspBtn = el.querySelector(".insp");
+  if (inspBtn) inspBtn.addEventListener("click", () => openInspect(id));
 
   const editBtn = el.querySelector(".edit");
   if (editBtn) {
     editBtn.addEventListener("click", () => {
       const c = cur();
-      if (c) openCrop({ id, url: c.u, r: c.r || 1, z: c.z || 1, ox: c.ox || 0, oy: c.oy || 0 });
+      if (c && !c.lk) openCrop({ id, url: c.u, r: c.r || 1, z: c.z || 1, ox: c.ox || 0, oy: c.oy || 0 });
     });
   }
 
@@ -511,9 +1081,10 @@ function makeItem(n) {
   if (rs) {
     let rz = null;
     rs.addEventListener("pointerdown", (e) => {
-      if (mode !== "move") return;
+      const c = cur();
+      if (mode !== "move" || !c || c.lk) return;
       e.stopPropagation();
-      const p = pos(cur());
+      const p = pos(c);
       rz = { px: p.x, py: p.y };
       rs.setPointerCapture(e.pointerId);
       el.style.zIndex = ++zTop;
@@ -522,17 +1093,16 @@ function makeItem(n) {
       if (!rz) return;
       const c = cur();
       if (!c) return;
-      const r = board.getBoundingClientRect();
-      const W = board.clientWidth, H = board.clientHeight;
+      const w = toWorld(e);
       if (kindOf(c) === "p") {
-        c.w = Math.round(clamp(e.clientX - r.left - rz.px, 110, Math.max(110, Math.min(360, W - rz.px, H - rz.py - 34))));
+        c.w = Math.round(clamp(w.x - rz.px, 110, Math.max(110, Math.min(360, WORLD_W - rz.px, WORLD_H - rz.py - 34))));
       } else {
-        c.w = Math.round(clamp(e.clientX - r.left - rz.px, 120, Math.max(120, Math.min(420, W - rz.px))));
-        c.h = Math.round(clamp(e.clientY - r.top - rz.py, 90, Math.max(90, Math.min(420, H - rz.py))));
+        c.w = Math.round(clamp(w.x - rz.px, 120, Math.max(120, Math.min(420, WORLD_W - rz.px))));
+        c.h = Math.round(clamp(w.y - rz.py, 90, Math.max(90, Math.min(420, WORLD_H - rz.py))));
       }
       const d = dims(c);
-      c.x = +clamp(rz.px / Math.max(1, W - d.w), 0, 1).toFixed(4);
-      c.y = +clamp(rz.py / Math.max(1, H - d.h), 0, 1).toFixed(4);
+      c.x = +clamp(rz.px / Math.max(1, WORLD_W - d.w), 0, 1).toFixed(4);
+      c.y = +clamp(rz.py / Math.max(1, WORLD_H - d.h), 0, 1).toFixed(4);
       updateItem(c, el);
       save();
     });
@@ -541,20 +1111,31 @@ function makeItem(n) {
     rs.addEventListener("pointercancel", endRz);
   }
 
-  // Arrastar (e clicar, nos modos Ligar)
+  // Arrastar (e clicar, no modo Ligar)
   el.addEventListener("pointerdown", (e) => {
     if (e.target.closest("button, .rs")) return;
     if (mode === "link") {
       e.preventDefault();
-      handleLinkClick(id);
+      if (!linkFrom) {
+        linkFrom = id;
+        linkDrag = { sx: e.clientX, sy: e.clientY, moved: false, wasSelected: false };
+        render();
+        updateHint();
+      } else if (linkFrom === id) {
+        linkDrag = { sx: e.clientX, sy: e.clientY, moved: false, wasSelected: true }; // arrasto ou toque para cancelar
+      } else {
+        linkDrag = null;
+        handleLinkClick(id); // segundo toque: liga
+      }
       return;
     }
     if (mode !== "move") return;
     if (e.target.closest("textarea")) return;
     if (k === "n" && !e.target.closest(".grip")) return;
-    const r = board.getBoundingClientRect();
-    const p = pos(cur());
-    dragging = { id, dx: e.clientX - r.left - p.x, dy: e.clientY - r.top - p.y, sx: e.clientX, sy: e.clientY, moved: false };
+    const c = cur();
+    if (!c || c.lk) return; // travado: não move
+    const p = pos(c), w = toWorld(e);
+    dragging = { id, dx: w.x - p.x, dy: w.y - p.y, sx: e.clientX, sy: e.clientY, moved: false };
     el.setPointerCapture(e.pointerId);
     el.classList.add("drag");
     el.style.zIndex = ++zTop;
@@ -565,23 +1146,27 @@ function makeItem(n) {
     dragging.moved = true;
     const c = cur();
     if (!c) return;
-    const d = dims(c);
-    const r = board.getBoundingClientRect();
-    const W = Math.max(1, board.clientWidth - d.w);
-    const H = Math.max(1, board.clientHeight - d.h);
-    c.x = +(clamp(e.clientX - r.left - dragging.dx, 0, W) / W).toFixed(4);
-    c.y = +(clamp(e.clientY - r.top - dragging.dy, 0, H) / H).toFixed(4);
+    const d = dims(c), w = toWorld(e);
+    const W = Math.max(1, WORLD_W - d.w), H = Math.max(1, WORLD_H - d.h);
+    c.x = +(clamp(w.x - dragging.dx, 0, W) / W).toFixed(4);
+    c.y = +(clamp(w.y - dragging.dy, 0, H) / H).toFixed(4);
     updateItem(c, el);
     save();
   });
   const endDrag = () => {
     if (!dragging || dragging.id !== id) return;
     const pinClick = k === "g" && !dragging.moved;
+    const dropped = k !== "g" && dragging.moved;
     dragging = null;
     el.classList.remove("drag");
+    if (dropped) pinDrop.set(id, performance.now()); // o pino é cravado ao soltar
     if (pinClick) {
       const c = cur();
-      if (c) { c.c = ((c.c || 0) + 1) % PIN_COLORS.length; save(); }
+      if (c) {
+        const i = PALETTE.findIndex((x) => x.id === c.cc);
+        c.cc = PALETTE[(i + 1) % PALETTE.length].id;
+        save();
+      }
     }
   };
   el.addEventListener("pointerup", endDrag);
@@ -594,18 +1179,27 @@ function updateItem(n, el) {
   const k = kindOf(n), d = dims(n), p = pos(n);
   el.style.width = d.w + "px";
   el.style.height = d.h + "px";
-  el.style.transform = k === "g"
-    ? `translate(${p.x}px, ${p.y}px)`
-    : `translate(${p.x}px, ${p.y}px) rotate(${tilt(n.i)}deg)`;
+  el.style.transform = transformOf(n);
   el.classList.toggle("sel", linkFrom === n.i);
+
+  const locked = !!n.lk;
+  el.classList.toggle("locked", locked);
+  const lb = el.querySelector(".lock");
+  lb.textContent = locked ? "🔒" : "🔓";
+  lb.title = locked ? "Destravar" : "Travar no lugar";
+  lb.setAttribute("aria-pressed", String(locked));
 
   const ta = el.querySelector("textarea");
   if (ta && document.activeElement !== ta && ta.value !== (n.t || "")) ta.value = n.t || "";
 
+  const pal = palOf(n);
   if (k === "n") {
-    el.style.background = NOTE_COLORS[(n.c || 0) % NOTE_COLORS.length];
+    el.style.background = pal.paper;
+    el.style.setProperty("--ink", pal.ink);
     el.querySelector(".who").textContent = n.a || "";
   } else if (k === "p") {
+    el.style.background = pal.paper;
+    el.style.setProperty("--ink", pal.ink);
     const fs = d.w - 20;
     const pic = el.querySelector(".pic");
     pic.style.width = fs + "px";
@@ -614,6 +1208,67 @@ function updateItem(n, el) {
     if (img.dataset.src !== n.u) { img.dataset.src = n.u; img.src = n.u; }
     layoutImg(img, fs, n.r || 1, n.z || 1, n.ox || 0, n.oy || 0);
   }
+}
+
+/* ---------- Cores e efeito gelatina ---------- */
+const pinDrop = new Map();   // id -> instante em que o pino foi cravado
+const jelly = new Map();     // id -> estado das molas enquanto o item balança
+
+function palOf(n) {
+  const found = PALETTE.find((x) => x.id === n.cc);
+  if (found) return found;
+  const k = kindOf(n);
+  if (k === "p") return PHOTO_DEFAULT;
+  if (k === "g") return { pin: PIN_COLORS[(n.c || 0) % PIN_COLORS.length] };
+  return { paper: NOTE_COLORS[(n.c || 0) % NOTE_COLORS.length], ink: "#2a2118", edge: "#a8a090" };
+}
+
+function transformOf(n) {
+  const p = pos(n);
+  const base = `translate(${p.x}px, ${p.y}px)`;
+  if (kindOf(n) === "g") return base;
+  const j = jelly.get(n.i);
+  const rot = tilt(n.i) + (j ? j.r : 0);
+  if (!j) return `${base} rotate(${rot}deg)`;
+  return `${base} rotate(${rot}deg) skewX(${j.k}deg) skewY(${j.q}deg) scale(${j.s})`;
+}
+
+// Segurar um papel ou foto: ele balança como gelatina presa pelo alto e assenta ao soltar.
+function stepJelly(n, f) {
+  if (reduceMotion || kindOf(n) === "g") return;
+  const held = !!(dragging && dragging.id === n.i && dragging.moved);
+  let j = jelly.get(n.i);
+  if (!j) {
+    if (!held) return;
+    j = { r: 0, rv: 0, k: 0, kv: 0, q: 0, qv: 0, s: 1, sv: 0, lx: null, ly: null };
+    jelly.set(n.i, j);
+  }
+  const p = pos(n);
+  let vx = 0, vy = 0;
+  if (held && j.lx !== null) { vx = (p.x - j.lx) / f; vy = (p.y - j.ly) / f; }
+  j.lx = held ? p.x : null;
+  j.ly = held ? p.y : null;
+  const speed = Math.hypot(vx, vy);
+  const tr = held ? clamp(vx * 0.7, -14, 14) : 0;
+  const tk = held ? clamp(-vx * 0.45, -9, 9) : 0;
+  const tq = held ? clamp(vy * 0.25, -6, 6) : 0;
+  const ts = held ? 1.04 + Math.min(speed * 0.004, 0.05) : 1;
+  const spring = (val, vel, target, K, C) => {
+    vel += ((target - val) * K - vel * C) * f;
+    return [val + vel * f, vel];
+  };
+  [j.r, j.rv] = spring(j.r, j.rv, tr, 0.13, 0.11);
+  [j.k, j.kv] = spring(j.k, j.kv, tk, 0.16, 0.12);
+  [j.q, j.qv] = spring(j.q, j.qv, tq, 0.16, 0.12);
+  [j.s, j.sv] = spring(j.s, j.sv, ts, 0.2, 0.16);
+  const rest = !held &&
+    Math.abs(j.r) < 0.03 && Math.abs(j.rv) < 0.03 &&
+    Math.abs(j.k) < 0.03 && Math.abs(j.kv) < 0.03 &&
+    Math.abs(j.q) < 0.03 && Math.abs(j.qv) < 0.03 &&
+    Math.abs(j.s - 1) < 0.002 && Math.abs(j.sv) < 0.002;
+  if (rest) jelly.delete(n.i);
+  const el = itemEls.get(n.i);
+  if (el) el.style.transform = transformOf(n);
 }
 
 /* ---------- Fios ---------- */
@@ -659,6 +1314,51 @@ function handleLinkClick(id) {
   hint.textContent = msg;
 }
 
+/* ---------- Arrastar o fio de um item até outro ---------- */
+let linkDrag = null;
+let ptrWorld = null;
+let tgtId = null;
+const preview = document.createElementNS(SVGNS, "path");
+preview.setAttribute("class", "preview");
+preview.style.display = "none";
+gStrings.appendChild(preview);
+
+function setTarget(id) {
+  if (tgtId === id) return;
+  if (tgtId) itemEls.get(tgtId)?.classList.remove("tgt");
+  tgtId = id;
+  if (id) itemEls.get(id)?.classList.add("tgt");
+}
+function itemIdAt(x, y) {
+  const t = document.elementFromPoint(x, y);
+  const el = t && t.closest ? t.closest(".item") : null;
+  return el ? el.dataset.id : null;
+}
+document.addEventListener("pointermove", (e) => {
+  if (mode !== "link" || !linkFrom) { if (tgtId) setTarget(null); return; }
+  ptrWorld = toWorld(e);
+  const id = itemIdAt(e.clientX, e.clientY);
+  setTarget(id && id !== linkFrom ? id : null);
+  if (linkDrag && !linkDrag.moved && Math.hypot(e.clientX - linkDrag.sx, e.clientY - linkDrag.sy) > 8) {
+    linkDrag.moved = true;
+    hint.textContent = "Solte sobre o item que quer ligar.";
+  }
+});
+document.addEventListener("pointerup", (e) => {
+  const d = linkDrag;
+  linkDrag = null;
+  setTarget(null);
+  if (!d || mode !== "link" || !linkFrom) return;
+  if (!d.moved) {
+    if (d.wasSelected) { linkFrom = null; render(); updateHint(); } // tocou de novo no mesmo: cancela
+    return; // se foi o primeiro toque, o segundo toque conclui
+  }
+  const id = itemIdAt(e.clientX, e.clientY);
+  if (id && id !== linkFrom) handleLinkClick(id);
+  else hint.textContent = "Solte sobre outro item, ou toque nele para ligar.";
+});
+document.addEventListener("pointercancel", () => { linkDrag = null; setTarget(null); });
+
 /* ---------- Render ---------- */
 function render() {
   const ids = new Set(state.n.map((n) => n.i));
@@ -668,6 +1368,8 @@ function render() {
       itemEls.delete(id);
       pinEls.get(id)?.remove();
       pinEls.delete(id);
+      jelly.delete(id);
+      pinDrop.delete(id);
     }
   }
   for (const n of state.n) updateItem(n, itemEls.get(n.i) || makeItem(n));
@@ -682,19 +1384,46 @@ function render() {
   emptyMsg.style.display = state.n.length ? "none" : "grid";
 }
 
-/* ---------- Animação ---------- */
+/* ---------- Animação dos fios ---------- */
 function frame(ms) {
   const t = ms / 1000;
+  const f = Math.min(2.5, Math.max(0.3, (ms - (frame.last || ms)) / 16.67));
+  frame.last = ms;
 
   for (const n of state.n) {
     const pin = pinEls.get(n.i);
     if (!pin) continue;
+    const k = kindOf(n);
     const a = anchor(n);
     pin.setAttribute("cx", a.x);
     pin.setAttribute("cy", a.y);
+
+    let r = k === "g" ? 10 : 7;
+    let op = 1;
+    if (k !== "g") {
+      if (dragging && dragging.id === n.i && dragging.moved) {
+        op = 0; // erguido: sem pino
+      } else {
+        const t0 = pinDrop.get(n.i);
+        if (t0 !== undefined) {
+          const u = (ms - t0) / 380;
+          if (u >= 1) pinDrop.delete(n.i);
+          else if (u < 0) op = 0;
+          else {
+            r *= 1 + 1.3 * Math.pow(1 - u, 3) - 0.18 * Math.sin(Math.PI * u) * (1 - u);
+            op = clamp(u * 5, 0, 1);
+          }
+        }
+      }
+    }
+    pin.setAttribute("r", r.toFixed(2));
+    pin.style.opacity = op;
+
     if (linkFrom === n.i) pin.style.fill = "#ffffff";
-    else if (kindOf(n) === "g") pin.style.fill = PIN_COLORS[(n.c || 0) % PIN_COLORS.length];
+    else if (k === "g") pin.style.fill = palOf(n).pin;
     else pin.style.fill = "";
+
+    stepJelly(n, f);
   }
 
   for (const l of state.l) {
@@ -723,6 +1452,18 @@ function frame(ms) {
     els.shadow.setAttribute("d", d);
     els.string.setAttribute("d", d);
     els.hit.setAttribute("d", d);
+  }
+
+  const from = mode === "link" && linkFrom ? byId(linkFrom) : null;
+  if (from && ptrWorld) {
+    const a = anchor(from);
+    const dist = Math.hypot(ptrWorld.x - a.x, ptrWorld.y - a.y);
+    const cx = (a.x + ptrWorld.x) / 2;
+    const cy = (a.y + ptrWorld.y) / 2 + 12 + dist * 0.1;
+    preview.setAttribute("d", `M${a.x},${a.y} Q${cx},${cy} ${ptrWorld.x},${ptrWorld.y}`);
+    preview.style.display = "";
+  } else {
+    preview.style.display = "none";
   }
   requestAnimationFrame(frame);
 }
@@ -754,20 +1495,57 @@ document.getElementById("hand").addEventListener("click", () => { setMode("move"
 document.getElementById("link").addEventListener("click", () => setMode("link"));
 document.getElementById("cut").addEventListener("click", () => setMode("cut"));
 
-// Tocar no fundo do quadro volta para o modo mover.
-notesLayer.addEventListener("pointerdown", (e) => {
-  if (e.target === notesLayer && mode !== "move") { setMode("move"); hint.textContent = ""; }
+const tbToggle = document.getElementById("tbToggle");
+tbToggle.addEventListener("click", () => {
+  const collapsed = toolbar.classList.toggle("collapsed");
+  tbToggle.setAttribute("aria-expanded", String(!collapsed));
 });
+if (window.innerWidth < 700) {
+  toolbar.classList.add("collapsed");
+  tbToggle.setAttribute("aria-expanded", "false");
+}
+
 document.addEventListener("keydown", (e) => {
+  if (insp) {
+    const step = 0.14;
+    if (e.key === "Escape") closeInspect();
+    else if (e.key === "ArrowLeft") { rotateBy(insp, -step, 0, 0); e.preventDefault(); }
+    else if (e.key === "ArrowRight") { rotateBy(insp, step, 0, 0); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { rotateBy(insp, 0, step, 0); e.preventDefault(); }
+    else if (e.key === "ArrowDown") { rotateBy(insp, 0, -step, 0); e.preventDefault(); }
+    else if (e.key === "+" || e.key === "=") insp.sT = clamp(insp.sT * 1.15, 0.3, 4);
+    else if (e.key === "-") insp.sT = clamp(insp.sT / 1.15, 0.3, 4);
+    return;
+  }
   if (e.key !== "Escape") return;
-  if (document.getElementById("crop").classList.contains("open")) closeCrop();
+  if (!colorMenu.hidden) closeColorMenu();
+  else if (document.getElementById("crop").classList.contains("open")) closeCrop();
+  else if (document.getElementById("backup").classList.contains("open")) closeBackup();
   else if (mode !== "move") { setMode("move"); hint.textContent = ""; }
 });
 
-function randomSpot() {
-  return { x: +(0.2 + Math.random() * 0.6).toFixed(4), y: +(0.25 + Math.random() * 0.45).toFixed(4) };
+function spawnSpot(w, h) {
+  const cx = (board.clientWidth / 2 - cam.x) / cam.z;
+  const cy = (board.clientHeight / 2 - cam.y) / cam.z;
+  const rects = state.n.map((n) => { const p = pos(n), d = dims(n); return { x: p.x, y: p.y, w: d.w, h: d.h }; });
+  let best = null, bestScore = Infinity;
+  for (let i = 0; i < 48; i++) {
+    const grow = 1 + i * 0.07; // a busca vai abrindo o raio até achar um lugar livre
+    const px = clamp(cx - w / 2 + (Math.random() - 0.5) * 460 * grow, 0, WORLD_W - w);
+    const py = clamp(cy - h / 2 + (Math.random() - 0.5) * 320 * grow, 0, WORLD_H - h);
+    let score = 0;
+    for (const r of rects) {
+      const ox = Math.max(0, Math.min(px + w, r.x + r.w) - Math.max(px, r.x));
+      const oy = Math.max(0, Math.min(py + h, r.y + r.h) - Math.max(py, r.y));
+      score += ox * oy;
+    }
+    score += Math.hypot(px + w / 2 - cx, py + h / 2 - cy) * 0.5; // prefere perto do centro da tela
+    if (score < bestScore) { bestScore = score; best = { px, py }; }
+  }
+  return { x: +(best.px / (WORLD_W - w)).toFixed(4), y: +(best.py / (WORLD_H - h)).toFixed(4) };
 }
 function addItem(item) {
+  pinDrop.set(item.i, performance.now()); // o pino entra ao criar
   state.n.push(item);
   save();
   render();
@@ -780,7 +1558,7 @@ document.getElementById("add").addEventListener("click", () => {
   if (mode !== "move") setMode("move");
   const lim = limitMsg("item");
   if (lim) { hint.textContent = lim; return; }
-  const el = addItem({ i: uid(), ...randomSpot(), t: "", c: Math.floor(Math.random() * NOTE_COLORS.length), a: me.slice(0, 14) });
+  const el = addItem({ i: uid(), ...spawnSpot(170, 140), t: "", cc: "bg", a: me.slice(0, 14) });
   el?.querySelector("textarea")?.focus();
 });
 
@@ -788,7 +1566,7 @@ document.getElementById("addPin").addEventListener("click", () => {
   if (mode !== "move") setMode("move");
   const lim = limitMsg("item");
   if (lim) { hint.textContent = lim; return; }
-  addItem({ i: uid(), k: "g", ...randomSpot(), c: 0 });
+  addItem({ i: uid(), k: "g", ...spawnSpot(30, 30), cc: "vm" });
   hint.textContent = "Pino colocado. Toque nele para trocar a cor e use Ligar para prender um fio.";
 });
 
@@ -852,7 +1630,7 @@ cropOk.addEventListener("click", () => {
   } else {
     const lim = limitMsg("item");
     if (lim) { hint.textContent = lim; closeCrop(); return; }
-    addItem({ i: uid(), k: "p", ...randomSpot(), w: 160, t: "", u: crop.url, r: +crop.r.toFixed(3), a: me.slice(0, 14), ...vals });
+    addItem({ i: uid(), k: "p", ...spawnSpot(160, 194), w: 160, t: "", u: crop.url, r: +crop.r.toFixed(3), a: me.slice(0, 14), ...vals });
   }
   closeCrop();
 });
@@ -914,13 +1692,463 @@ fileInput.addEventListener("change", async () => {
   await pickFromLibrary();
 });
 
+/* ---------- Backup (exportar e importar) ---------- */
+const backupEl = document.getElementById("backup");
+const backupText = document.getElementById("backupText");
+const bkMsg = document.getElementById("bkMsg");
+const bkRestore = document.getElementById("bkRestore");
+let restoreArmed = null;
+
+function bkSay(text, cls = "") { bkMsg.textContent = text; bkMsg.className = cls; }
+function exportText() {
+  return JSON.stringify({ app: "quadro-investigacao", v: 2, state });
+}
+function disarmRestore() {
+  clearTimeout(restoreArmed);
+  restoreArmed = null;
+  bkRestore.textContent = "Restaurar do texto";
+}
+function openBackup() {
+  backupText.value = exportText();
+  bkSay("");
+  disarmRestore();
+  backupEl.classList.add("open");
+  document.getElementById("bkClose").focus();
+}
+function closeBackup() {
+  disarmRestore();
+  backupEl.classList.remove("open");
+}
+
+const num = (v, lo, hi, d) => (typeof v === "number" && isFinite(v)) ? clamp(v, lo, hi) : d;
+const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+
+// Valida o que veio do arquivo: só aceita campos conhecidos e valores seguros.
+function sanitizeState(raw) {
+  const s = raw && raw.state ? raw.state : raw;
+  if (!s || !Array.isArray(s.n) || !Array.isArray(s.l)) return null;
+  const n = [];
+  const seen = new Set();
+  for (const it of s.n) {
+    if (n.length >= MAX_ITEMS) break;
+    if (!it || typeof it.i !== "string" || !it.i) continue;
+    const id = it.i.slice(0, 12);
+    if (seen.has(id)) continue;
+    const k = it.k === "p" || it.k === "g" ? it.k : "n";
+    const o = { i: id, x: +num(it.x, 0, 1, 0.5).toFixed(4), y: +num(it.y, 0, 1, 0.5).toFixed(4) };
+    if (k !== "n") o.k = k;
+    if (it.lk) o.lk = 1;
+    o.c = Math.round(num(it.c, 0, 9, 0));
+    if (PALETTE.some((x) => x.id === it.cc)) o.cc = it.cc;
+    if (k === "n") {
+      o.t = str(it.t, 200);
+      o.a = str(it.a, 14);
+      if (it.w) o.w = Math.round(num(it.w, 120, 420, 170));
+      if (it.h) o.h = Math.round(num(it.h, 90, 420, 140));
+    } else if (k === "p") {
+      const u = str(it.u, 600);
+      if (!/^https?:\/\//i.test(u)) continue;
+      o.u = u;
+      o.t = str(it.t, 40);
+      o.a = str(it.a, 14);
+      o.w = Math.round(num(it.w, 110, 360, 160));
+      o.r = +num(it.r, 0.1, 10, 1).toFixed(3);
+      o.z = +num(it.z, 1, 4, 1).toFixed(2);
+      o.ox = +num(it.ox, -4, 4, 0).toFixed(3);
+      o.oy = +num(it.oy, -4, 4, 0).toFixed(3);
+    }
+    seen.add(id);
+    n.push(o);
+  }
+  const l = [];
+  const pairs = new Set();
+  for (const lk of s.l) {
+    if (l.length >= MAX_LINKS) break;
+    if (!lk || !seen.has(lk.a) || !seen.has(lk.b) || lk.a === lk.b) continue;
+    const key = [lk.a, lk.b].sort().join("|");
+    if (pairs.has(key)) continue;
+    pairs.add(key);
+    l.push({ i: str(lk.i, 12) || uid(), a: lk.a, b: lk.b });
+  }
+  return { n, l };
+}
+
+function doRestore() {
+  let raw;
+  try {
+    raw = JSON.parse(backupText.value);
+  } catch (e) {
+    bkSay("O texto não é um backup válido. Confira se ele foi copiado por inteiro.", "err");
+    return;
+  }
+  const clean = sanitizeState(raw);
+  if (!clean) { bkSay("Esse arquivo não parece ser um backup deste quadro.", "err"); return; }
+  if (JSON.stringify(clean).length > MAX_BYTES) {
+    bkSay("O backup é grande demais para caber nos dados da sala do Owlbear.", "err");
+    return;
+  }
+  histFlush();
+  state = clean;
+  linkFrom = null;
+  render();
+  histCommit();
+  saveNow();
+  bkSay(`Quadro restaurado: ${clean.n.length} itens e ${clean.l.length} fios. Dá para desfazer com ↶.`, "ok");
+}
+
+document.getElementById("backupBtn").addEventListener("click", openBackup);
+document.getElementById("bkClose").addEventListener("click", closeBackup);
+
+document.getElementById("bkDownload").addEventListener("click", () => {
+  const blob = new Blob([exportText()], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "quadro-investigacao.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  bkSay("Se o download não começar, use “Copiar texto” e guarde em um arquivo.");
+});
+
+document.getElementById("bkCopy").addEventListener("click", async () => {
+  backupText.value = exportText();
+  try {
+    await navigator.clipboard.writeText(backupText.value);
+    bkSay("Texto copiado.", "ok");
+  } catch (e) {
+    backupText.focus();
+    backupText.select();
+    const ok = document.execCommand && document.execCommand("copy");
+    bkSay(ok ? "Texto copiado." : "Não consegui copiar sozinho. O texto está selecionado: use copiar do seu aparelho.", ok ? "ok" : "");
+  }
+});
+
+const bkFile = document.getElementById("bkFile");
+document.getElementById("bkPick").addEventListener("click", () => bkFile.click());
+bkFile.addEventListener("change", async () => {
+  const f = bkFile.files && bkFile.files[0];
+  bkFile.value = "";
+  if (!f) return;
+  if (f.size > 200 * 1024) { bkSay("Arquivo grande demais para ser um backup do quadro.", "err"); return; }
+  backupText.value = await f.text();
+  disarmRestore();
+  bkSay("Arquivo carregado. Clique em “Restaurar do texto” para aplicar.");
+});
+
+bkRestore.addEventListener("click", () => {
+  if (state.n.length && !restoreArmed) {
+    bkRestore.textContent = "Confirmar: substitui o quadro atual";
+    restoreArmed = setTimeout(disarmRestore, 5000);
+    bkSay("Isso troca o quadro atual pelo do backup. Clique de novo para confirmar.");
+    return;
+  }
+  disarmRestore();
+  doRestore();
+});
+
+/* ---------- Menu de cores ---------- */
+const colorMenu = document.getElementById("colorMenu");
+let menuFor = null;
+
+function closeColorMenu() {
+  colorMenu.hidden = true;
+  menuFor = null;
+}
+function openColorMenu(id, btn) {
+  const c = byId(id);
+  if (!c) return;
+  menuFor = id;
+  colorMenu.textContent = "";
+  for (const p of PALETTE) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", String(c.cc === p.id));
+    b.dataset.id = p.id;
+    const sw = document.createElement("span");
+    sw.className = "sw";
+    sw.style.background = p.paper;
+    b.append(sw, p.name);
+    colorMenu.appendChild(b);
+  }
+  colorMenu.hidden = false;
+  const r = btn.getBoundingClientRect(), bb = board.getBoundingClientRect();
+  const w = colorMenu.offsetWidth, hgt = colorMenu.offsetHeight;
+  colorMenu.style.left = clamp(r.left - bb.left, 6, Math.max(6, bb.width - w - 6)) + "px";
+  colorMenu.style.top = clamp(r.bottom - bb.top + 6, 6, Math.max(6, bb.height - hgt - 6)) + "px";
+  const sel = colorMenu.querySelector('[aria-checked="true"]') || colorMenu.querySelector("button");
+  sel?.focus();
+}
+function toggleColorMenu(id, btn) {
+  if (!colorMenu.hidden && menuFor === id) closeColorMenu();
+  else openColorMenu(id, btn);
+}
+colorMenu.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-id]");
+  if (!b || !menuFor) return;
+  const c = byId(menuFor);
+  if (c) {
+    c.cc = b.dataset.id;
+    updateItem(c, itemEls.get(c.i));
+    save();
+  }
+  closeColorMenu();
+});
+board.addEventListener("pointerdown", (e) => {
+  if (!colorMenu.hidden && !e.target.closest("#colorMenu, .pal")) closeColorMenu();
+}, true);
+
+/* ---------- Inspeção em 3D (girar o papel ou a foto em qualquer direção) ---------- */
+const inspEl = document.getElementById("insp");
+const inspStage = document.getElementById("inspStage");
+let insp = null;
+
+function mul3(a, b) {
+  const r = new Array(9);
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  }
+  return r;
+}
+const rotX = (a) => { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, c, -s, 0, s, c]; };
+const rotY = (a) => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, s, 0, 1, 0, -s, 0, c]; };
+const rotZ = (a) => { const c = Math.cos(a), s = Math.sin(a); return [c, -s, 0, s, c, 0, 0, 0, 1]; };
+function orthonormalize(R) {
+  let a = [R[0], R[1], R[2]], b = [R[3], R[4], R[5]];
+  const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  a = norm(a);
+  const d = b[0] * a[0] + b[1] * a[1] + b[2] * a[2];
+  b = norm([b[0] - d * a[0], b[1] - d * a[1], b[2] - d * a[2]]);
+  const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  return [...a, ...b, ...c];
+}
+// ay: giro horizontal, ax: giro vertical, az: giro no plano da tela (todos em eixos fixos da tela)
+function rotateBy(I, ay, ax, az) {
+  let inc = mul3(rotY(ay), rotX(ax));
+  if (az) inc = mul3(rotZ(az), inc);
+  I.R = orthonormalize(mul3(inc, I.R));
+}
+const initialR = () => mul3(rotX(-0.2), rotY(0.35));
+
+function mk(tag, cls, css) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (css) e.style.cssText = css;
+  return e;
+}
+
+function buildInspect(n) {
+  const k = kindOf(n), d = dims(n), pal = palOf(n);
+  const f = Math.min(innerWidth * 0.62 / d.w, innerHeight * 0.58 / d.h, 3.2);
+  const W = Math.round(d.w * f), H = Math.round(d.h * f);
+  const D = Math.max(4, Math.round((k === "p" ? 7 : 3) * f));
+  const obj = mk("div", "obj3d", `width:${W}px;height:${H}px;--d:${D}px`);
+
+  const front = mk("div", "face front", `background:${pal.paper};color:${pal.ink}`);
+  const back = mk("div", "face back",
+    `background-color:${pal.paper};color:${pal.ink};` +
+    `background-image:repeating-linear-gradient(transparent 0 ${Math.round(22 * f) - 1}px, rgba(0,0,0,.08) ${Math.round(22 * f) - 1}px ${Math.round(22 * f)}px)`);
+
+  if (k === "n") {
+    if (n.a) {
+      const who = mk("div", "", `position:absolute;left:${10 * f}px;top:${8 * f}px;font:${10 * f}px var(--ui-font);opacity:.6`);
+      who.textContent = n.a;
+      front.appendChild(who);
+    }
+    const txt = mk("div", "",
+      `position:absolute;left:${10 * f}px;right:${10 * f}px;top:${28 * f}px;bottom:${10 * f}px;` +
+      `overflow:hidden;white-space:pre-wrap;word-break:break-word;font:${14 * f}px/1.3 var(--note-font)`);
+    txt.textContent = n.t || "(nota em branco)";
+    if (!n.t) txt.style.opacity = ".45";
+    front.appendChild(txt);
+  } else {
+    const fs = (d.w - 20) * f;
+    const pic = mk("div", "", `position:absolute;left:${10 * f}px;top:${10 * f}px;width:${fs}px;height:${fs}px;overflow:hidden;background:#1d1712`);
+    const img = document.createElement("img");
+    img.alt = n.t || "Foto";
+    img.draggable = false;
+    img.style.cssText = "position:absolute;max-width:none;pointer-events:none";
+    img.src = n.u;
+    layoutImg(img, fs, n.r || 1, n.z || 1, n.ox || 0, n.oy || 0);
+    pic.appendChild(img);
+    front.appendChild(pic);
+    const cap = mk("div", "",
+      `position:absolute;left:${8 * f}px;right:${8 * f}px;bottom:${5 * f}px;height:${26 * f}px;display:grid;place-items:center;` +
+      `text-align:center;overflow:hidden;font:${14 * f}px var(--note-font)`);
+    cap.textContent = n.t || "";
+    front.appendChild(cap);
+  }
+
+  if (n.a) {
+    const sign = mk("div", "", `position:absolute;right:${12 * f}px;bottom:${10 * f}px;font:${13 * f}px var(--note-font);opacity:.55`);
+    sign.textContent = "— " + n.a;
+    back.appendChild(sign);
+  }
+
+  const edge = pal.edge || "#b9ad8d";
+  const side = (css) => mk("div", "side", `background:${edge};${css}`);
+  obj.append(
+    side(`left:${-D / 2}px;top:0;width:${D}px;height:${H}px;transform:rotateY(90deg)`),
+    side(`left:${W - D / 2}px;top:0;width:${D}px;height:${H}px;transform:rotateY(90deg)`),
+    side(`left:0;top:${-D / 2}px;width:${W}px;height:${D}px;transform:rotateX(90deg)`),
+    side(`left:0;top:${H - D / 2}px;width:${W}px;height:${D}px;transform:rotateX(90deg)`),
+    front, back
+  );
+  const shadow = mk("div", "inspShadow", `width:${Math.round(W * 0.9)}px`);
+  return { obj, shadow, H };
+}
+
+function inspPaint() {
+  const I = insp;
+  if (!I) return;
+  const R = I.R;
+  I.obj.style.transform =
+    `translate(${I.px}px, ${I.py}px) scale(${I.s}) ` +
+    `matrix3d(${R[0]},${R[3]},${R[6]},0,${R[1]},${R[4]},${R[7]},0,${R[2]},${R[5]},${R[8]},0,0,0,0,1)`;
+  const dot = -0.3 * R[5] + 0.95 * R[8]; // luz vinda de cima e da frente
+  I.obj.style.setProperty("--shade", clamp(0.5 * (1 - Math.abs(dot)), 0, 0.5).toFixed(3));
+  I.shadow.style.transform =
+    `translate(${I.px}px, ${I.py + I.H * I.s * 0.6 + 28}px) scaleX(${((0.55 + 0.45 * Math.abs(R[8])) * I.s).toFixed(3)})`;
+  I.shadow.style.opacity = (0.15 + 0.3 * Math.abs(R[8])).toFixed(2);
+}
+
+function inspLoop() {
+  const I = insp;
+  if (!I) return;
+  if (!I.ptrs.size && !reduceMotion) {
+    if (Math.abs(I.vx) + Math.abs(I.vy) > 0.0004) {
+      rotateBy(I, I.vx, I.vy, 0); // inércia depois de soltar
+      I.vx *= 0.94;
+      I.vy *= 0.94;
+    } else {
+      I.vx = I.vy = 0;
+    }
+  }
+  if (Math.abs(I.turnY) > 0.002) { const st = reduceMotion ? I.turnY : I.turnY * 0.14; rotateBy(I, st, 0, 0); I.turnY -= st; } else I.turnY = 0;
+  if (Math.abs(I.turnZ) > 0.002) { const st = reduceMotion ? I.turnZ : I.turnZ * 0.14; rotateBy(I, 0, 0, st); I.turnZ -= st; } else I.turnZ = 0;
+  I.s += (I.sT - I.s) * (reduceMotion ? 1 : 0.18);
+  inspPaint();
+  I.raf = requestAnimationFrame(inspLoop);
+}
+
+function openInspect(id) {
+  const n = byId(id);
+  if (!n || kindOf(n) === "g") return;
+  closeColorMenu();
+  inspStage.textContent = "";
+  const b = buildInspect(n);
+  inspStage.append(b.shadow, b.obj);
+  insp = {
+    id, obj: b.obj, shadow: b.shadow, H: b.H, R: initialR(),
+    vx: 0, vy: 0, px: 0, py: 0, s: reduceMotion ? 1 : 0.55, sT: 1,
+    ptrs: new Map(), pinch: null, turnY: 0, turnZ: 0, raf: 0
+  };
+  inspEl.classList.add("open");
+  document.getElementById("inspClose").focus();
+  inspPaint();
+  insp.raf = requestAnimationFrame(inspLoop);
+}
+function closeInspect() {
+  if (!insp) return;
+  cancelAnimationFrame(insp.raf);
+  insp = null;
+  inspEl.classList.remove("open");
+  inspStage.textContent = "";
+}
+function resetInspect() {
+  if (!insp) return;
+  insp.R = initialR();
+  insp.px = insp.py = 0;
+  insp.sT = 1;
+  insp.vx = insp.vy = insp.turnY = insp.turnZ = 0;
+}
+function startInspPinch() {
+  const I = insp;
+  const [a, b] = [...I.ptrs.values()];
+  I.pinch = {
+    d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    a: Math.atan2(b.y - a.y, b.x - a.x),
+    mx: (a.x + b.x) / 2,
+    my: (a.y + b.y) / 2
+  };
+}
+
+inspStage.addEventListener("pointerdown", (e) => {
+  const I = insp;
+  if (!I) return;
+  inspStage.setPointerCapture(e.pointerId);
+  I.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey });
+  I.vx = I.vy = 0;
+  if (I.ptrs.size === 2) startInspPinch();
+});
+inspStage.addEventListener("pointermove", (e) => {
+  const I = insp;
+  if (!I || !I.ptrs.has(e.pointerId)) return;
+  const p = I.ptrs.get(e.pointerId);
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX;
+  p.y = e.clientY;
+  if (I.ptrs.size === 1) {
+    if (p.pan) {
+      I.px += dx;
+      I.py += dy;
+    } else {
+      const k = 0.0085; // radianos por pixel
+      rotateBy(I, dx * k, -dy * k, 0);
+      I.vx = I.vx * 0.4 + dx * k * 0.6;
+      I.vy = I.vy * 0.4 - dy * k * 0.6;
+    }
+  } else if (I.pinch) {
+    const [a, b] = [...I.ptrs.values()];
+    const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    let da = ang - I.pinch.a;
+    if (da > Math.PI) da -= 2 * Math.PI;
+    if (da < -Math.PI) da += 2 * Math.PI;
+    I.sT = clamp(I.sT * dist / I.pinch.d, 0.3, 4);
+    I.s = I.sT;
+    rotateBy(I, 0, 0, da);
+    I.px += mx - I.pinch.mx;
+    I.py += my - I.pinch.my;
+    I.pinch = { d: dist, a: ang, mx, my };
+  }
+});
+function endInspPtr(e) {
+  const I = insp;
+  if (!I) return;
+  I.ptrs.delete(e.pointerId);
+  if (I.ptrs.size < 2) I.pinch = null;
+}
+inspStage.addEventListener("pointerup", endInspPtr);
+inspStage.addEventListener("pointercancel", endInspPtr);
+inspStage.addEventListener("wheel", (e) => {
+  if (!insp) return;
+  e.preventDefault();
+  insp.sT = clamp(insp.sT * Math.exp(-e.deltaY * 0.0012), 0.3, 4);
+}, { passive: false });
+inspStage.addEventListener("contextmenu", (e) => e.preventDefault());
+inspStage.addEventListener("dblclick", resetInspect);
+
+document.getElementById("inspFlip").addEventListener("click", () => { if (insp) insp.turnY += Math.PI; });
+document.getElementById("inspRollL").addEventListener("click", () => { if (insp) insp.turnZ -= Math.PI / 12; });
+document.getElementById("inspRollR").addEventListener("click", () => { if (insp) insp.turnZ += Math.PI / 12; });
+document.getElementById("inspReset").addEventListener("click", resetInspect);
+document.getElementById("inspClose").addEventListener("click", closeInspect);
+
 /* ---------- Salvar / fechar ---------- */
 document.getElementById("saveBtn").addEventListener("click", () => saveNow());
 document.getElementById("close").addEventListener("click", async () => {
   if (pending) await saveNow();
   OBR.modal.close(MODAL_ID);
 });
-window.addEventListener("resize", render);
+window.addEventListener("resize", applyCam);
+
+window.addEventListener("error", (e) => { hint.textContent = "Erro: " + (e.message || "desconhecido"); });
+window.addEventListener("unhandledrejection", (e) => {
+  hint.textContent = "Erro: " + ((e.reason && e.reason.message) || e.reason || "desconhecido");
+});
 
 /* ---------- Início ---------- */
 OBR.onReady(async () => {
@@ -930,20 +2158,30 @@ OBR.onReady(async () => {
     console.error(e);
   }
   const md = await OBR.room.getMetadata();
-  const s = md[KEY];
-  if (s) {
-    state = { n: s.n || [], l: s.l || [] };
+  const remote = readRemote(md);
+
+  if (remote.size) {
+    synced = new Map(remote);
+    for (const [k, v] of remote) noteSeen(k, v);
+    applyMap(remote);
     setStatus("Quadro carregado");
+    if (md[OLD_KEY] !== undefined) OBR.room.setMetadata({ [OLD_KEY]: undefined }).catch(() => {});
+  } else if (md[OLD_KEY]) {
+    // Converte o quadro salvo no formato antigo.
+    const clean = sanitizeState(md[OLD_KEY]);
+    if (clean) {
+      state = clean;
+      render();
+      await saveNow();
+      setStatus("Quadro carregado");
+    }
+    OBR.room.setMetadata({ [OLD_KEY]: undefined }).catch(() => {});
   }
   render();
+  histReset();
+  fitView();
 
-  OBR.room.onMetadataChange((md) => {
-    const s = md[KEY];
-    if (!s || dragging || pending) return;
-    state = { n: s.n || [], l: s.l || [] };
-    render();
-  });
-
+  OBR.room.onMetadataChange(mergeRemote);
   requestAnimationFrame(frame);
 });
 </script>
