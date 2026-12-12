@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quadro de Investigação</title>
+<style>
+  :root {
+    --cork: #b88a5b;
+    --cork-dark: #9c7146;
+    --frame: #3b2a1c;
+    --string: #c8322c;
+    --brass: #d9a441;
+    --ink: #2a2118;
+    --note-font: "Segoe Print", "Bradley Hand", "Marker Felt", "Comic Sans MS", cursive;
+    --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    font-family: var(--ui-font);
+    background: var(--frame);
+    padding: 10px;
+  }
+
+  #board {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 6px;
+    overflow: hidden;
+    background-color: var(--cork);
+    background-image:
+      radial-gradient(circle at 20% 30%, rgba(255,255,255,.10) 0 2px, transparent 3px),
+      radial-gradient(circle at 70% 60%, rgba(0,0,0,.10) 0 2px, transparent 3px),
+      radial-gradient(circle at 40% 80%, rgba(0,0,0,.08) 0 1.5px, transparent 3px),
+      radial-gradient(circle at 85% 15%, rgba(255,255,255,.08) 0 1.5px, transparent 3px);
+    background-size: 37px 41px, 53px 47px, 29px 31px, 61px 59px;
+    box-shadow: inset 0 0 40px rgba(0,0,0,.35);
+  }
+
+  /* ---------- Barra de ferramentas ---------- */
+  #toolbar {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 100000;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 6px;
+    border-radius: 10px;
+    background: rgba(43, 32, 24, .92);
+  }
+  #toolbar button {
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: #f1e6d4;
+    background: #4a3727;
+    border: 1px solid #6b5239;
+    border-radius: 7px;
+    padding: 7px 12px;
+    cursor: pointer;
+  }
+  #toolbar button:hover { background: #5a4533; }
+  #toolbar button[aria-pressed="true"] { background: var(--string); border-color: #e0605a; color: #fff; }
+  #toolbar button:focus-visible { outline: 2px solid #f1e6d4; outline-offset: 2px; }
+  #hint {
+    font-size: 13px;
+    color: #e6d6bd;
+    padding: 0 8px;
+    max-width: 320px;
+  }
+  #close { margin-left: 4px; }
+
+  #empty {
+    position: absolute;
+    inset: 0;
+    display: none;
+    place-items: center;
+    pointer-events: none;
+    font-family: var(--note-font);
+    font-size: 22px;
+    color: rgba(59, 42, 28, .55);
+    text-align: center;
+    padding: 20px;
+  }
+
+  /* ---------- Notas ---------- */
+  #notes { position: absolute; inset: 0; }
+  .note {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 170px;
+    height: 140px;
+    padding: 0;
+    border-radius: 2px;
+    box-shadow: 2px 5px 10px rgba(0,0,0,.35);
+    display: flex;
+    flex-direction: column;
+    transition: box-shadow .15s;
+  }
+  .note.drag { box-shadow: 6px 14px 22px rgba(0,0,0,.45); }
+  .note.sel { outline: 3px solid var(--string); outline-offset: 2px; }
+  .grip {
+    flex: 0 0 26px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 6px 0 8px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .note.drag .grip { cursor: grabbing; }
+  .who {
+    font-family: var(--ui-font);
+    font-size: 10px;
+    color: rgba(42, 33, 24, .6);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 110px;
+  }
+  .del {
+    border: 0;
+    background: transparent;
+    font-size: 12px;
+    line-height: 1;
+    color: rgba(42, 33, 24, .55);
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+  .del:hover { color: var(--string); background: rgba(0,0,0,.06); }
+  .note textarea {
+    flex: 1;
+    width: 100%;
+    margin: 0;
+    padding: 4px 10px 14px;
+    border: 0;
+    resize: none;
+    background: transparent;
+    font-family: var(--note-font);
+    font-size: 14px;
+    line-height: 1.3;
+    color: var(--ink);
+    outline: none;
+  }
+  .note textarea::placeholder { color: rgba(42, 33, 24, .4); }
+  .col {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid rgba(0,0,0,.3);
+    background: conic-gradient(#fff3a3, #ffc9d6, #bfe3ff, #c9f2c1, #ffd9a8, #fff3a3);
+    cursor: pointer;
+    padding: 0;
+  }
+
+  body[data-mode="link"] .note { cursor: pointer; }
+  body[data-mode="link"] .note textarea { pointer-events: none; }
+  body[data-mode="link"] .grip { cursor: pointer; }
+  body[data-mode="cut"] .grip { cursor: not-allowed; }
+
+  /* ---------- Barbantes ---------- */
+  #strings {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+  }
+  .string { fill: none; stroke: var(--string); stroke-width: 2.6; stroke-linecap: round; }
+  .shadow { fill: none; stroke: rgba(0,0,0,.28); stroke-width: 2.6; stroke-linecap: round; transform: translate(3px, 5px); }
+  .hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: none; }
+  body[data-mode="cut"] .hit { pointer-events: stroke; cursor: pointer; }
+  body[data-mode="cut"] g:hover > .string { stroke: #fff; stroke-width: 3.4; }
+  .pin { fill: var(--brass); stroke: #7a5a1c; stroke-width: 1.5; filter: drop-shadow(1px 2px 1px rgba(0,0,0,.45)); }
+  .pin.sel { fill: #fff; stroke: var(--string); stroke-width: 3; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .note { transition: none; }
+  }
+</style>
+</head>
+<body data-mode="move">
+  <div id="board">
+    <div id="empty">O quadro está vazio.<br>Toque em “Nova nota” para pregar a primeira pista.</div>
+    <div id="notes"></div>
+    <svg id="strings" aria-hidden="true">
+      <g id="gStrings"></g>
+      <g id="gPins"></g>
+    </svg>
+
+    <div id="toolbar">
+      <button id="add" type="button">Nova nota</button>
+      <button id="link" type="button" aria-pressed="false">Ligar notas</button>
+      <button id="cut" type="button" aria-pressed="false">Cortar fio</button>
+      <span id="hint"></span>
+      <button id="close" type="button">Fechar</button>
+    </div>
+  </div>
+
+<script type="module">
+import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3/+esm";
+
+const KEY = "com.quadro-investigacao/board";
+const MODAL_ID = "com.quadro-investigacao/modal";
+const NOTE_W = 170, NOTE_H = 140, PIN_Y = 10;
+const MAX_NOTES = 40, MAX_LINKS = 80;
+const COLORS = ["#fff3a3", "#ffc9d6", "#bfe3ff", "#c9f2c1", "#ffd9a8"];
+const SVGNS = "http://www.w3.org/2000/svg";
+
+const board = document.getElementById("board");
+const notesLayer = document.getElementById("notes");
+const gStrings = document.getElementById("gStrings");
+const gPins = document.getElementById("gPins");
+const hint = document.getElementById("hint");
+const emptyMsg = document.getElementById("empty");
+
+// Estado compartilhado: n = notas, l = ligações.
+// Coordenadas x/y são frações (0 a 1) para funcionar em telas de tamanhos diferentes.
+let state = { n: [], l: [] };
+let mode = "move";
+let linkFrom = null;
+let me = "Jogador";
+let dragging = null;
+let pending = false;
+let saveTimer = null;
+let lastSave = 0;
+let zTop = 1;
+
+const noteEls = new Map();
+const pinEls = new Map();
+const linkEls = new Map();
+const linkAnim = new Map();
+
+const uid = () => Math.random().toString(36).slice(2, 8);
+const byId = (id) => state.n.find((n) => n.i === id);
+const tilt = (id) => {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  return ((h % 7) - 3) * 0.7;
+};
+
+/* ---------- Salvar / sincronizar ---------- */
+function save() {
+  pending = true;
+  clearTimeout(saveTimer);
+  const wait = Math.max(0, 150 - (Date.now() - lastSave));
+  saveTimer = setTimeout(async () => {
+    lastSave = Date.now();
+    try {
+      await OBR.room.setMetadata({ [KEY]: state });
+    } catch (e) {
+      console.error(e);
+      hint.textContent = "Não foi possível salvar. O limite de dados da sala pode ter sido atingido.";
+    }
+    pending = false;
+  }, wait);
+}
+
+function pos(n) {
+  return {
+    x: n.x * Math.max(0, board.clientWidth - NOTE_W),
+    y: n.y * Math.max(0, board.clientHeight - NOTE_H)
+  };
+}
+
+/* ---------- Notas ---------- */
+function makeNote(n) {
+  const id = n.i;
+  const cur = () => byId(id);
+
+  const el = document.createElement("div");
+  el.className = "note";
+  el.innerHTML =
+    '<div class="grip"><span class="who"></span>' +
+    '<button class="del" type="button" title="Remover nota" aria-label="Remover nota">✕</button></div>' +
+    '<textarea maxlength="140" placeholder="Escreva uma pista…"></textarea>' +
+    '<button class="col" type="button" title="Mudar a cor" aria-label="Mudar a cor da nota"></button>';
+  notesLayer.appendChild(el);
+  noteEls.set(id, el);
+
+  const pin = document.createElementNS(SVGNS, "circle");
+  pin.setAttribute("r", "7");
+  pin.setAttribute("class", "pin");
+  gPins.appendChild(pin);
+  pinEls.set(id, pin);
+
+  const ta = el.querySelector("textarea");
+  ta.addEventListener("input", () => {
+    const c = cur();
+    if (!c) return;
+    c.t = ta.value;
+    save();
+  });
+
+  el.querySelector(".del").addEventListener("click", () => {
+    state.n = state.n.filter((x) => x.i !== id);
+    state.l = state.l.filter((x) => x.a !== id && x.b !== id);
+    if (linkFrom === id) linkFrom = null;
+    save();
+    render();
+  });
+
+  el.querySelector(".col").addEventListener("click", () => {
+    const c = cur();
+    if (!c) return;
+    c.c = (c.c + 1) % COLORS.length;
+    updateNote(c, el);
+    save();
+  });
+
+  el.addEventListener("pointerdown", (e) => {
+    if (mode === "link" && !e.target.closest("button")) {
+      e.preventDefault();
+      handleLinkClick(id);
+    }
+  });
+
+  const grip = el.querySelector(".grip");
+  grip.addEventListener("pointerdown", (e) => {
+    if (mode !== "move" || e.target.closest("button")) return;
+    const r = board.getBoundingClientRect();
+    const p = pos(cur());
+    dragging = { id, dx: e.clientX - r.left - p.x, dy: e.clientY - r.top - p.y };
+    grip.setPointerCapture(e.pointerId);
+    el.classList.add("drag");
+    el.style.zIndex = ++zTop;
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (!dragging || dragging.id !== id) return;
+    const r = board.getBoundingClientRect();
+    const W = Math.max(1, board.clientWidth - NOTE_W);
+    const H = Math.max(1, board.clientHeight - NOTE_H);
+    const x = Math.min(W, Math.max(0, e.clientX - r.left - dragging.dx));
+    const y = Math.min(H, Math.max(0, e.clientY - r.top - dragging.dy));
+    const c = cur();
+    if (!c) return;
+    c.x = +(x / W).toFixed(4);
+    c.y = +(y / H).toFixed(4);
+    updateNote(c, el);
+    save();
+  });
+  const endDrag = () => {
+    if (dragging && dragging.id === id) {
+      dragging = null;
+      el.classList.remove("drag");
+    }
+  };
+  grip.addEventListener("pointerup", endDrag);
+  grip.addEventListener("pointercancel", endDrag);
+
+  return el;
+}
+
+function updateNote(n, el) {
+  const p = pos(n);
+  el.style.transform = `translate(${p.x}px, ${p.y}px) rotate(${tilt(n.i)}deg)`;
+  el.style.background = COLORS[n.c % COLORS.length];
+  el.classList.toggle("sel", linkFrom === n.i);
+  el.querySelector(".who").textContent = n.a || "";
+  const ta = el.querySelector("textarea");
+  if (document.activeElement !== ta && ta.value !== n.t) ta.value = n.t;
+}
+
+/* ---------- Barbantes ---------- */
+function makeLink(l) {
+  const g = document.createElementNS(SVGNS, "g");
+  const mk = (cls) => {
+    const p = document.createElementNS(SVGNS, "path");
+    p.setAttribute("class", cls);
+    g.appendChild(p);
+    return p;
+  };
+  const shadow = mk("shadow");
+  const string = mk("string");
+  const hit = mk("hit");
+  hit.addEventListener("click", () => {
+    if (mode !== "cut") return;
+    state.l = state.l.filter((x) => x.i !== l.i);
+    save();
+    render();
+  });
+  gStrings.appendChild(g);
+  const els = { g, shadow, string, hit };
+  linkEls.set(l.i, els);
+  return els;
+}
+
+function handleLinkClick(id) {
+  if (!linkFrom) {
+    linkFrom = id;
+  } else if (linkFrom === id) {
+    linkFrom = null;
+  } else {
+    const exists = state.l.some(
+      (l) => (l.a === linkFrom && l.b === id) || (l.a === id && l.b === linkFrom)
+    );
+    if (!exists && state.l.length < MAX_LINKS) {
+      state.l.push({ i: uid(), a: linkFrom, b: id });
+      save();
+    }
+    linkFrom = null;
+  }
+  render();
+  updateHint();
+}
+
+/* ---------- Render ---------- */
+function render() {
+  const ids = new Set(state.n.map((n) => n.i));
+  for (const [id, el] of noteEls) {
+    if (!ids.has(id)) {
+      el.remove();
+      noteEls.delete(id);
+      pinEls.get(id)?.remove();
+      pinEls.delete(id);
+    }
+  }
+  for (const n of state.n) {
+    const el = noteEls.get(n.i) || makeNote(n);
+    updateNote(n, el);
+  }
+  const lids = new Set(state.l.map((l) => l.i));
+  for (const [id, els] of linkEls) {
+    if (!lids.has(id)) {
+      els.g.remove();
+      linkEls.delete(id);
+      linkAnim.delete(id);
+    }
+  }
+  emptyMsg.style.display = state.n.length ? "none" : "grid";
+}
+
+/* ---------- Animação dos barbantes ---------- */
+function frame(ms) {
+  const t = ms / 1000;
+
+  for (const n of state.n) {
+    const pin = pinEls.get(n.i);
+    if (!pin) continue;
+    const p = pos(n);
+    pin.setAttribute("cx", p.x + NOTE_W / 2);
+    pin.setAttribute("cy", p.y + PIN_Y);
+    pin.classList.toggle("sel", linkFrom === n.i);
+  }
+
+  for (const l of state.l) {
+    const a = byId(l.a);
+    const b = byId(l.b);
+    if (!a || !b) continue;
+    const pa = pos(a);
+    const pb = pos(b);
+    const ax = pa.x + NOTE_W / 2, ay = pa.y + PIN_Y;
+    const bx = pb.x + NOTE_W / 2, by = pb.y + PIN_Y;
+
+    const els = linkEls.get(l.i) || makeLink(l);
+    let an = linkAnim.get(l.i);
+    if (!an) {
+      an = { amp: 30, phase: Math.random() * 6.28, k: "" };
+      linkAnim.set(l.i, an);
+    }
+
+    // Se as pontas se moveram, o barbante balança mais.
+    const key = [ax, ay, bx, by].map(Math.round).join(",");
+    if (an.k && an.k !== key) {
+      const o = an.k.split(",").map(Number);
+      const d = Math.abs(ax - o[0]) + Math.abs(ay - o[1]) + Math.abs(bx - o[2]) + Math.abs(by - o[3]);
+      an.amp = Math.min(40, an.amp + d * 0.5);
+    }
+    an.k = key;
+    an.amp *= 0.965;
+
+    const dist = Math.hypot(bx - ax, by - ay);
+    const sag = 22 + dist * 0.16 + Math.sin(t * 1.4 + an.phase) * 3;
+    const sway = Math.sin(t * 5 + an.phase) * an.amp + Math.sin(t * 0.8 + an.phase) * 3;
+    const cx = (ax + bx) / 2 + sway;
+    const cy = (ay + by) / 2 + sag;
+    const d = `M${ax},${ay} Q${cx},${cy} ${bx},${by}`;
+    els.shadow.setAttribute("d", d);
+    els.string.setAttribute("d", d);
+    els.hit.setAttribute("d", d);
+  }
+
+  requestAnimationFrame(frame);
+}
+
+/* ---------- Barra de ferramentas ---------- */
+function updateHint() {
+  if (mode === "link") {
+    hint.textContent = linkFrom
+      ? "Agora toque na segunda nota para esticar o fio."
+      : "Toque na primeira nota que quer ligar.";
+  } else if (mode === "cut") {
+    hint.textContent = "Toque em um fio para cortá-lo.";
+  } else {
+    hint.textContent = "";
+  }
+}
+
+function setMode(m) {
+  mode = mode === m ? "move" : m;
+  linkFrom = null;
+  document.body.dataset.mode = mode;
+  document.getElementById("link").setAttribute("aria-pressed", String(mode === "link"));
+  document.getElementById("cut").setAttribute("aria-pressed", String(mode === "cut"));
+  updateHint();
+  render();
+}
+
+document.getElementById("link").addEventListener("click", () => setMode("link"));
+document.getElementById("cut").addEventListener("click", () => setMode("cut"));
+
+document.getElementById("add").addEventListener("click", () => {
+  if (mode !== "move") setMode(mode);
+  if (state.n.length >= MAX_NOTES) {
+    hint.textContent = `Limite de ${MAX_NOTES} notas atingido. Remova alguma para criar outra.`;
+    return;
+  }
+  const n = {
+    i: uid(),
+    x: +(0.25 + Math.random() * 0.5).toFixed(4),
+    y: +(0.25 + Math.random() * 0.4).toFixed(4),
+    t: "",
+    c: Math.floor(Math.random() * COLORS.length),
+    a: me.slice(0, 14)
+  };
+  state.n.push(n);
+  save();
+  render();
+  const el = noteEls.get(n.i);
+  el.style.zIndex = ++zTop;
+  el.querySelector("textarea").focus();
+});
+
+document.getElementById("close").addEventListener("click", () => OBR.modal.close(MODAL_ID));
+
+window.addEventListener("resize", render);
+
+/* ---------- Início ---------- */
+OBR.onReady(async () => {
+  try {
+    me = (await OBR.player.getName()) || me;
+  } catch (e) {
+    console.error(e);
+  }
+
+  const md = await OBR.room.getMetadata();
+  const s = md[KEY];
+  if (s) state = { n: s.n || [], l: s.l || [] };
+  render();
+
+  OBR.room.onMetadataChange((md) => {
+    const s = md[KEY];
+    if (!s || dragging || pending) return;
+    state = { n: s.n || [], l: s.l || [] };
+    render();
+  });
+
+  requestAnimationFrame(frame);
+});
+</script>
+</body>
+</html>

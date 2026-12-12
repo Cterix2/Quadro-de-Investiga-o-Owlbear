@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quadro de Investigação</title>
+<style>
+  body {
+    margin: 0;
+    padding: 16px;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #2b2018;
+    color: #f1e6d4;
+    text-align: center;
+  }
+  p { margin: 0 0 12px; font-size: 14px; line-height: 1.4; }
+  button {
+    font: inherit;
+    font-weight: 600;
+    padding: 10px 18px;
+    border: 0;
+    border-radius: 8px;
+    background: #c8322c;
+    color: #fff;
+    cursor: pointer;
+  }
+  button:hover { background: #e0443d; }
+  button:focus-visible { outline: 3px solid #f1e6d4; outline-offset: 2px; }
+</style>
+</head>
+<body>
+  <p>Pistas e conexões compartilhadas com toda a mesa.</p>
+  <button id="open">Abrir quadro</button>
+
+  <script type="module">
+    import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3/+esm";
+
+    OBR.onReady(() => {
+      document.getElementById("open").addEventListener("click", async () => {
+        await OBR.modal.open({
+          id: "com.quadro-investigacao/modal",
+          url: new URL("board.html", location.href).href,
+          fullScreen: true
+        });
+        await OBR.action.close();
+      });
+    });
+  </script>
+</body>
+</html>
