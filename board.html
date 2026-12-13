@@ -784,6 +784,24 @@ function snapMap() {
   for (const l of state.l) m.set("l:" + l.i, canon(l));
   return m;
 }
+// Id para um item ("i") ou fio ("l") novo. Como o Owlbear não apaga chaves, itens apagados deixam um marcador
+// pequeno; quando há vários, reaproveita um ao acaso (e só então, para evitar escolhas iguais entre jogadores).
+function newId(t) {
+  const used = new Set(state.n.map((n) => n.i));
+  for (const l of state.l) used.add(l.i);
+  const pre = keyPrefix(curBoard) + t + ".";
+  const pool = [];
+  for (const [key, val] of Object.entries(lastMd || {})) {
+    if (!key.startsWith(pre) || !isTomb(val)) continue;
+    const id = key.slice(pre.length);
+    const rc = recent.get(t + ":" + id);
+    if (!id || id.includes(".") || used.has(id) || synced.has(t + ":" + id) || (rc && Date.now() - rc.t < RECENT_MS)) continue;
+    pool.push(id);
+  }
+  if (pool.length >= 8) return pool[Math.floor(Math.random() * pool.length)];
+  return uid();
+}
+
 function readRemote(md, bid = curBoard) {
   const m = new Map();
   for (const [key, val] of Object.entries(md || {})) {
@@ -805,7 +823,7 @@ function bytesOfOthers(md) {
     if (val === undefined) continue;
     const pk = parseKey(key);
     if (!pk && key !== "quadro.boards" && key !== OLD_KEY) continue;
-    if (pk && pk.b === curBoard) continue;
+    if (pk && pk.b === curBoard && !isTomb(val)) continue; // itens do quadro aberto são contados à parte; marcadores de apagados contam aqui
     t += key.length + JSON.stringify(val).length + 6;
   }
   return t;
@@ -845,6 +863,11 @@ function hasUnsynced() {
   return false;
 }
 
+const withTimeout = (p, ms) =>
+  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("O Owlbear não respondeu a tempo")), ms))]);
+const isTomb = (v) => !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0;
+const hasOldData = (md) => !!md && !!md[OLD_KEY] && !isTomb(md[OLD_KEY]);
+
 async function realSave() {
   lastSave = Date.now();
   const cur = snapMap();
@@ -854,13 +877,13 @@ async function realSave() {
     if (synced.get(k) !== v) { update[metaKey(k)] = JSON.parse(v); sent.push([k, v]); }
   }
   for (const k of synced.keys()) {
-    if (!cur.has(k)) { update[metaKey(k)] = undefined; sent.push([k, null]); }
+    if (!cur.has(k)) { update[metaKey(k)] = {}; sent.push([k, null]); } // {} = marcador de item apagado
   }
   if (!sent.length) { pending = false; showSaved(); return; }
   setStatus("Salvando…", "busy");
   for (const [k, v] of sent) { recent.set(k, { v, t: Date.now() }); noteSeen(k, v); }
   try {
-    await OBR.room.setMetadata(update);
+    await withTimeout(OBR.room.setMetadata(update), 10000);
     for (const [k, v] of sent) {
       if (v === null) synced.delete(k); else synced.set(k, v);
       recent.set(k, { v, t: Date.now() });
@@ -903,6 +926,7 @@ function mergeRemote(md) {
   histFlush();
   const now = Date.now();
   lastMd = md;
+  for (const [k, r] of recent) if (now - r.t > RECENT_MS) recent.delete(k); // limpa gravações antigas
   otherBytes = bytesOfOthers(md);
   const nl = readBoards(md);
   const nj = JSON.stringify(nl);
@@ -1414,7 +1438,7 @@ function handleLinkClick(id) {
     if (lim) {
       msg = lim;
     } else {
-      state.l.push({ i: uid(), a: linkFrom, b: id });
+      state.l.push({ i: newId("l"), a: linkFrom, b: id });
       save();
       msg = "Fio ligado! Já pode mexer nos itens.";
     }
@@ -1690,7 +1714,7 @@ document.getElementById("add").addEventListener("click", () => {
   if (mode !== "move") setMode("move");
   const lim = limitMsg("item");
   if (lim) { hint.textContent = lim; return; }
-  const el = addItem({ i: uid(), ...spawnSpot(170, 140), t: "", cc: "bg", a: me.slice(0, 14) });
+  const el = addItem({ i: newId("i"), ...spawnSpot(170, 140), t: "", cc: "bg", a: me.slice(0, 14) });
   el?.querySelector("textarea")?.focus();
 });
 
@@ -1698,7 +1722,7 @@ document.getElementById("addPin").addEventListener("click", () => {
   if (mode !== "move") setMode("move");
   const lim = limitMsg("item");
   if (lim) { hint.textContent = lim; return; }
-  addItem({ i: uid(), k: "g", ...spawnSpot(30, 30), cc: "vm" });
+  addItem({ i: newId("i"), k: "g", ...spawnSpot(30, 30), cc: "vm" });
   hint.textContent = "Pino colocado. Toque nele para trocar a cor e use Ligar para prender um fio.";
 });
 
@@ -1762,7 +1786,7 @@ cropOk.addEventListener("click", () => {
   } else {
     const lim = limitMsg("item");
     if (lim) { hint.textContent = lim; closeCrop(); return; }
-    addItem({ i: uid(), k: "p", ...spawnSpot(160, 194), w: 160, t: "", u: crop.url, r: +crop.r.toFixed(3), a: me.slice(0, 14), ...vals });
+    addItem({ i: newId("i"), k: "p", ...spawnSpot(160, 194), w: 160, t: "", u: crop.url, r: +crop.r.toFixed(3), a: me.slice(0, 14), ...vals });
   }
   closeCrop();
 });
@@ -1933,7 +1957,7 @@ async function deleteBoard() {
   const upd = {};
   for (const key of Object.keys(md)) {
     const pk = parseKey(key);
-    if (pk && pk.b === id) upd[key] = undefined;
+    if (pk && pk.b === id) upd[key] = {};
   }
   boardsList = rest;
   lastBoardsWrite = { json: JSON.stringify(rest), t: Date.now() };
@@ -2571,8 +2595,8 @@ OBR.onReady(async () => {
     for (const [k, v] of remote) noteSeen(k, v);
     applyMap(remote);
     setStatus("Quadro carregado");
-    if (md[OLD_KEY] !== undefined) OBR.room.setMetadata({ [OLD_KEY]: undefined }).catch(() => {});
-  } else if (md[OLD_KEY] && curBoard === "p") {
+    if (hasOldData(md)) OBR.room.setMetadata({ [OLD_KEY]: {} }).catch(() => {});
+  } else if (hasOldData(md) && curBoard === "p") {
     // Converte o quadro salvo no formato antigo.
     const clean = sanitizeState(md[OLD_KEY]);
     if (clean) {
@@ -2581,7 +2605,7 @@ OBR.onReady(async () => {
       await saveNow();
       setStatus("Quadro carregado");
     }
-    OBR.room.setMetadata({ [OLD_KEY]: undefined }).catch(() => {});
+    OBR.room.setMetadata({ [OLD_KEY]: {} }).catch(() => {});
   }
   render();
   histReset();
