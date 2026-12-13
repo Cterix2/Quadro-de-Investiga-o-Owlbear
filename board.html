@@ -945,6 +945,7 @@ function mergeRemote(md) {
   histFlush();
   const now = Date.now();
   lastMd = md;
+  confirmFrom(md);
   for (const [k, r] of recent) if (now - r.t > RECENT_MS) recent.delete(k); // limpa gravações antigas
   otherBytes = bytesOfOthers(md);
   const nl = readBoards(md);
@@ -1987,6 +1988,21 @@ async function deleteBoard() {
   return "";
 }
 
+// Compara o que a sala guarda com o que está na tela (ajuda a achar problemas de salvamento).
+async function diagnose(say) {
+  try {
+    const md = await withTimeout(OBR.room.getMetadata(), 8000);
+    let items = 0, links = 0;
+    for (const k of readRemote(md, curBoard).keys()) { if (k.startsWith("i:")) items++; else links++; }
+    const nested = !!md.quadro && typeof md.quadro === "object" && !Array.isArray(md.quadro);
+    say(`Na sala: ${items} itens e ${links} fios neste quadro. Na tela: ${state.n.length} itens e ${state.l.length} fios.` +
+      (nested ? " Aviso: a sala guardou os dados em formato aninhado." : "") +
+      (hasUnsynced() ? " Ainda há alterações a enviar." : ""));
+  } catch (e) {
+    say("Não consegui consultar a sala: " + (e && e.message ? e.message : e));
+  }
+}
+
 function buildBoardsPanel() {
   boardsPanel.textContent = "";
   const title = mk("h3");
@@ -2035,7 +2051,14 @@ function buildBoardsPanel() {
   });
   row.append(bNew, bRen, bDel);
 
-  boardsPanel.append(title, list, input, row);
+  const bChk = mk("button");
+  bChk.type = "button";
+  bChk.style.width = "100%";
+  bChk.style.marginBottom = "6px";
+  bChk.textContent = "Conferir a sala";
+  bChk.addEventListener("click", () => { say("Conferindo…"); diagnose(say); });
+
+  boardsPanel.append(title, list, input, row, bChk);
 
   if (isGM) {
     const bShow = mk("button");
@@ -2606,34 +2629,56 @@ function restoreCam() {
   return false;
 }
 
-// Conferência: depois de gravar, confirma na sala que as chaves chegaram; se não, grava de novo.
+// Conferência: depois de gravar, espera a sala confirmar (pelo aviso que ela manda ou consultando).
+// A sala pode demorar alguns segundos; só regrava se passar muito tempo, e só avisa se continuar faltando.
+const VERIFY = { first: 3000, poll: 3000, giveUp: 9000 };
+const pendingVerify = new Map(); // chave da sala -> { k, mk, del, t }
+
+function confirmFrom(md) {
+  for (const [mk, c] of [...pendingVerify]) {
+    const val = md ? md[mk] : undefined;
+    const ok = c.del ? (!val || isTomb(val)) : (val !== undefined && !isTomb(val));
+    if (ok) pendingVerify.delete(mk);
+  }
+  if (!pendingVerify.size) markVerified();
+}
+function markVerified() {
+  verifyFails = 0;
+  if (statusEl.textContent.startsWith("Salvo") && !statusEl.textContent.endsWith("✓") && !hasUnsynced()) {
+    statusEl.textContent += " ✓";
+  }
+}
 function scheduleVerify(checks) {
-  verifyQ.push(...checks);
+  const t = Date.now();
+  for (const c of checks) pendingVerify.set(c.mk, { ...c, t });
   clearTimeout(verifyTimer);
-  verifyTimer = setTimeout(async () => {
-    const list = verifyQ.splice(0);
-    try {
-      const md = await withTimeout(OBR.room.getMetadata(), 8000);
-      const bad = list.filter((c) => (c.del ? md[c.mk] && !isTomb(md[c.mk]) : md[c.mk] === undefined));
-      if (!bad.length) { verifyFails = 0; return; }
-      // o que a sala não confirmou volta a contar como "não salvo", para ser regravado
-      for (const c of bad) {
-        if (c.del) synced.set(c.k, "{}"); else synced.delete(c.k);
-        recent.delete(c.k);
-      }
-      pending = true;
-      if (++verifyFails > 2) {
-        setStatus("Não confirmado", "error");
-        hint.textContent = "A sala não confirmou o salvamento. Faça um Backup para não perder o quadro.";
-        clearTimeout(slowRetry);
-        slowRetry = setTimeout(() => { verifyFails = 0; save(); }, 15000); // tenta de novo mais tarde, sozinho
-        return;
-      }
-      save();
-    } catch (e) {
-      console.error(e);
-    }
-  }, 700);
+  verifyTimer = setTimeout(runVerify, VERIFY.first);
+}
+async function runVerify() {
+  if (!pendingVerify.size) return;
+  try {
+    confirmFrom(await withTimeout(OBR.room.getMetadata(), 8000));
+  } catch (e) {
+    console.error(e);
+  }
+  if (!pendingVerify.size) return;
+  const oldest = Math.min(...[...pendingVerify.values()].map((c) => c.t));
+  if (Date.now() - oldest < VERIFY.giveUp) { verifyTimer = setTimeout(runVerify, VERIFY.poll); return; } // ainda esperando
+  // passou muito tempo: o que não apareceu volta a contar como "não salvo" e é regravado
+  for (const c of pendingVerify.values()) {
+    if (c.del) synced.set(c.k, "{}"); else synced.delete(c.k);
+    recent.delete(c.k);
+  }
+  pendingVerify.clear();
+  pending = true;
+  if (++verifyFails > 2) {
+    setStatus("Não confirmado", "error");
+    hint.textContent = "A sala ainda não confirmou o salvamento. Seus itens estão guardados neste aparelho; faça um Backup por segurança.";
+    clearTimeout(slowRetry);
+    slowRetry = setTimeout(() => { verifyFails = 0; save(); }, 15000); // tenta de novo mais tarde, sozinho
+    return;
+  }
+  save();
 }
 
 // Cópia de segurança neste aparelho (por sala)
@@ -2717,6 +2762,11 @@ document.getElementById("close").addEventListener("click", async () => {
     await saving;
   } catch (e) {
     console.error(e);
+  }
+  const t0 = Date.now();
+  while (pendingVerify.size && !hasUnsynced() && Date.now() - t0 < 4000) {
+    await new Promise((r) => setTimeout(r, 250));
+    try { confirmFrom(await withTimeout(OBR.room.getMetadata(), 3000)); } catch (e) { break; }
   }
   writeMirrorNow();
   saveCam();
