@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Quadro de Investigação (segundo plano)</title>
+</head>
+<body>
+  <!-- Página invisível: fica ouvindo o aviso "abrir para todos" enviado pelo mestre. -->
+  <script type="module">
+    import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3/+esm";
+
+    const BOARD_URL = "https://cterix2.github.io/Quadro-de-Investiga-o-Owlbear/board.html";
+    const MODAL_ID = "com.quadro-investigacao/modal";
+    const CHANNEL = "com.quadro-investigacao/abrir";
+
+    OBR.onReady(() => {
+      OBR.broadcast.onMessage(CHANNEL, (event) => {
+        const b = event && event.data && event.data.board;
+        const url = typeof b === "string" && b ? `${BOARD_URL}?b=${encodeURIComponent(b)}` : BOARD_URL;
+        OBR.modal
+          .open({ id: MODAL_ID, url, fullScreen: true })
+          .catch((e) => console.error(e));
+      });
+    });
+  </script>
+</body>
+</html>

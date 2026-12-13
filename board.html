@@ -329,6 +329,47 @@
   #bkMsg.ok { color: #bfe3a8; }
   #bkMsg.err { color: #ff9b94; }
 
+  /* ---------- Quadros ---------- */
+  #boardsBtn { max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #boardsPanel {
+    position: absolute;
+    z-index: 100001;
+    width: 280px;
+    max-width: calc(100% - 12px);
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(43, 32, 24, .97);
+    color: #f1e6d4;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5);
+    cursor: default;
+  }
+  #boardsPanel[hidden] { display: none; }
+  #boardsPanel h3 { margin: 0 0 8px; font-size: 14px; }
+  #boardsPanel .bl { display: flex; flex-direction: column; gap: 3px; max-height: 170px; overflow: auto; margin-bottom: 8px; }
+  #boardsPanel button {
+    font: inherit; font-size: 13px; font-weight: 600;
+    color: #f1e6d4; background: #4a3727;
+    border: 1px solid #6b5239; border-radius: 7px;
+    padding: 7px 10px; cursor: pointer; text-align: left;
+  }
+  #boardsPanel button:hover { background: #5a4533; }
+  #boardsPanel button:focus-visible, #boardsPanel input:focus-visible { outline: 2px solid #f1e6d4; outline-offset: 1px; }
+  #boardsPanel button.bd[aria-current="true"] { background: var(--string); border-color: #e0605a; color: #fff; }
+  #boardsPanel input {
+    width: 100%; font: inherit; font-size: 13px;
+    padding: 7px 9px; border-radius: 7px;
+    border: 1px solid #6b5239; background: #1d1712; color: #f1e6d4;
+    margin-bottom: 6px;
+  }
+  #boardsPanel .br { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  #boardsPanel .br button { text-align: center; flex: 1; }
+  #boardsPanel .bmsg { min-height: 16px; font-size: 12px; color: #f3d27a; margin: 2px 0 6px; }
+  #boardsPanel .meter { height: 8px; border-radius: 4px; background: #1d1712; overflow: hidden; border: 1px solid #6b5239; }
+  #boardsPanel .meterFill { height: 100%; width: 0; background: #7fbf7a; }
+  #boardsPanel .meterFill[data-warn="1"] { background: #e0605a; }
+  #boardsPanel .meterTxt { font-size: 12px; color: #d8c8ae; margin-top: 4px; }
+  .bkAllLbl { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+
   /* ---------- Menu de cores ---------- */
   #colorMenu {
     position: absolute;
@@ -437,10 +478,12 @@
     <div id="empty">O quadro está vazio.<br>Toque em “Nova nota” para pregar a primeira pista.</div>
 
     <div id="colorMenu" role="menu" aria-label="Escolher cor" hidden></div>
+    <div id="boardsPanel" aria-label="Quadros" hidden></div>
 
     <div id="toolbar">
       <button id="hand" type="button" aria-pressed="true" title="Voltar a mover e editar">✋ Mover</button>
       <button id="tbToggle" type="button" aria-expanded="true" title="Mostrar ou esconder as ferramentas">☰</button>
+      <button id="boardsBtn" type="button" aria-haspopup="true" aria-expanded="false" title="Trocar de quadro">📋 Quadro ▾</button>
       <span class="sep opt"></span>
       <button class="opt" id="add" type="button">Nova nota</button>
       <button class="opt" id="addPin" type="button">Novo pino</button>
@@ -489,6 +532,7 @@
       <h2 id="backupTitle">Backup do quadro</h2>
       <p>Guarde o texto abaixo (baixando ou copiando) para ter uma cópia deste quadro. Para restaurar, escolha um arquivo ou cole o texto aqui e confirme.</p>
       <textarea id="backupText" spellcheck="false" aria-label="Texto do backup"></textarea>
+      <label class="bkAllLbl"><input type="checkbox" id="bkAll"> Incluir todos os quadros desta sala</label>
       <div class="row start">
         <button id="bkDownload" type="button">Baixar arquivo</button>
         <button id="bkCopy" type="button">Copiar texto</button>
@@ -534,7 +578,10 @@ const PALETTE = [
   { id: "pr", name: "Preto",    paper: "#2a2724", ink: "#f1e6d4", pin: "#1c1a18", edge: "#12100f" },
   { id: "br", name: "Branco",   paper: "#fbfaf6", ink: "#2a2118", pin: "#f4efe6", edge: "#d9d4c4" },
   { id: "bg", name: "Bege",     paper: "#eadcb8", ink: "#2a2118", pin: "#d9c49a", edge: "#c8b88f" },
-  { id: "vm", name: "Vermelho", paper: "#c2362f", ink: "#ffffff", pin: "#d33a32", edge: "#8f221d" }
+  { id: "vm", name: "Vermelho", paper: "#c2362f", ink: "#ffffff", pin: "#d33a32", edge: "#8f221d" },
+  { id: "ro", name: "Roxo",     paper: "#b9a1e3", ink: "#241238", pin: "#7a3fc7", edge: "#8b72bd" },
+  { id: "vd", name: "Verde",    paper: "#a8d9a1", ink: "#12301a", pin: "#2f9e55", edge: "#7bb274" },
+  { id: "la", name: "Laranja",  paper: "#f4b26a", ink: "#3a2108", pin: "#e8792b", edge: "#c98a48" }
 ];
 const PHOTO_DEFAULT = { paper: "#fbfaf6", ink: "#2a2118", edge: "#d9d4c4" };
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -627,7 +674,7 @@ function toWorld(e) {
 }
 
 board.addEventListener("wheel", (e) => {
-  if (e.target.closest("#toolbar, textarea")) return;
+  if (e.target.closest("#toolbar, textarea, #boardsPanel")) return;
   e.preventDefault();
   const r = board.getBoundingClientRect();
   zoomAt(e.clientX - r.left, e.clientY - r.top, cam.z * Math.exp(-e.deltaY * 0.0015));
@@ -654,7 +701,7 @@ function startPinch() {
   };
 }
 board.addEventListener("pointerdown", (e) => {
-  if (e.target.closest(".item, #toolbar, #zoomctl, #colorMenu, .hit")) return;
+  if (e.target.closest(".item, #toolbar, #zoomctl, #colorMenu, #boardsPanel, .hit")) return;
   if (mode !== "move") { setMode("move"); hint.textContent = ""; return; }
   bgPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   board.setPointerCapture(e.pointerId);
@@ -703,7 +750,16 @@ board.addEventListener("pointercancel", endBg);
    Cada nota, foto, pino e fio é gravado em uma chave própria da sala. Assim, vários
    jogadores editam ao mesmo tempo e só há conflito se dois mexerem no MESMO item. */
 const canon = (o) => JSON.stringify(o, Object.keys(o).sort());
-const metaKey = (k) => "quadro." + k.replace(":", ".");
+let curBoard = "p";   // quadro aberto (cada jogador escolhe o seu); "p" = quadro principal (formato original)
+const keyPrefix = (bid) => (bid === "p" ? "quadro." : `quadro.${bid}.`);
+const metaKey = (k) => keyPrefix(curBoard) + k.replace(":", ".");
+function parseKey(key) {
+  if (!key.startsWith("quadro.")) return null;
+  const p = key.split(".");
+  if (p.length === 3 && (p[1] === "i" || p[1] === "l")) return { b: "p", t: p[1], id: p[2] };
+  if (p.length === 4 && (p[2] === "i" || p[2] === "l")) return { b: p[1], t: p[2], id: p[3] };
+  return null;
+}
 let synced = new Map();  // o que está gravado na sala: "i:id" ou "l:id" -> json
 let base = new Map();    // histórico: estado depois da minha última ação
 const recent = new Map(); // o que EU gravei há pouco: avisos atrasados da sala não podem desfazer isso
@@ -723,17 +779,31 @@ function snapMap() {
   for (const l of state.l) m.set("l:" + l.i, canon(l));
   return m;
 }
-function readRemote(md) {
+function readRemote(md, bid = curBoard) {
   const m = new Map();
   for (const [key, val] of Object.entries(md || {})) {
     if (!val || typeof val !== "object") continue;
-    if (key.startsWith("quadro.i.")) {
-      if (typeof val.i === "string" && typeof val.x === "number" && typeof val.y === "number") m.set("i:" + key.slice(9), canon(val));
-    } else if (key.startsWith("quadro.l.")) {
-      if (typeof val.i === "string" && typeof val.a === "string" && typeof val.b === "string") m.set("l:" + key.slice(9), canon(val));
+    const pk = parseKey(key);
+    if (!pk || pk.b !== bid) continue;
+    if (pk.t === "i") {
+      if (typeof val.i === "string" && typeof val.x === "number" && typeof val.y === "number") m.set("i:" + pk.id, canon(val));
+    } else if (typeof val.i === "string" && typeof val.a === "string" && typeof val.b === "string") {
+      m.set("l:" + pk.id, canon(val));
     }
   }
   return m;
+}
+// Espaço ocupado na sala pelos OUTROS quadros (o quadro aberto é contado à parte).
+function bytesOfOthers(md) {
+  let t = 0;
+  for (const [key, val] of Object.entries(md || {})) {
+    if (val === undefined) continue;
+    const pk = parseKey(key);
+    if (!pk && key !== "quadro.boards" && key !== OLD_KEY) continue;
+    if (pk && pk.b === curBoard) continue;
+    t += key.length + JSON.stringify(val).length + 6;
+  }
+  return t;
 }
 function applyMap(m) {
   const n = [], l = [];
@@ -761,6 +831,7 @@ function setStatus(text, cls = "") {
 function showSaved() {
   const hhmm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   setStatus(`Salvo às ${hhmm}`);
+  refreshMeter();
 }
 function hasUnsynced() {
   const cur = snapMap();
@@ -826,6 +897,17 @@ document.addEventListener("visibilitychange", () => {
 function mergeRemote(md) {
   histFlush();
   const now = Date.now();
+  lastMd = md;
+  otherBytes = bytesOfOthers(md);
+  const nl = readBoards(md);
+  const nj = JSON.stringify(nl);
+  const listIsStale = lastBoardsWrite && now - lastBoardsWrite.t < RECENT_MS && lastBoardsWrite.json !== nj;
+  if (!listIsStale && nj !== JSON.stringify(boardsList)) {
+    boardsList = nl;
+    updateBoardsUI();
+    if (!boardsList.some((b) => b.i === curBoard)) { switchBoard(boardsList[0].i, { skipSave: true }); return; }
+  }
+  refreshMeter();
   const remote = readRemote(md);
   const cur = snapMap();
   const next = new Map(cur);
@@ -895,7 +977,7 @@ function approxBytes() {
 function limitMsg(what) {
   if (what === "item" && state.n.length >= MAX_ITEMS) return `Limite de ${MAX_ITEMS} itens atingido.`;
   if (what === "link" && state.l.length >= MAX_LINKS) return `Limite de ${MAX_LINKS} fios atingido.`;
-  if (approxBytes() > MAX_BYTES) return "A sala está perto do limite de dados do Owlbear. Remova alguns itens.";
+  if (otherBytes + approxBytes() > MAX_BYTES) return "A sala está perto do limite de dados do Owlbear (16 KB somando todos os quadros). Apague itens ou exporte e apague outro quadro.";
   return "";
 }
 
@@ -1518,7 +1600,8 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key !== "Escape") return;
-  if (!colorMenu.hidden) closeColorMenu();
+  if (!boardsPanel.hidden) closeBoardsPanel();
+  else if (!colorMenu.hidden) closeColorMenu();
   else if (document.getElementById("crop").classList.contains("open")) closeCrop();
   else if (document.getElementById("backup").classList.contains("open")) closeBackup();
   else if (mode !== "move") { setMode("move"); hint.textContent = ""; }
@@ -1692,6 +1775,213 @@ fileInput.addEventListener("change", async () => {
   await pickFromLibrary();
 });
 
+/* ---------- Vários quadros ---------- */
+const MODAL_CHANNEL = "com.quadro-investigacao/abrir";
+const MAX_BOARDS = 12, ROOM_LIMIT = 16384;
+let boardsList = [{ i: "p", n: "Quadro principal" }];
+let otherBytes = 0;
+let lastMd = {};
+let isGM = false;
+let lastBoardsWrite = null;
+const boardsBtn = document.getElementById("boardsBtn");
+const boardsPanel = document.getElementById("boardsPanel");
+let delArmed = null;
+
+const curBoardName = () => (boardsList.find((b) => b.i === curBoard) || boardsList[0]).n;
+const usedBytes = () => otherBytes + approxBytes();
+
+function readBoards(md) {
+  const v = md && md["quadro.boards"];
+  const l = v && Array.isArray(v.l)
+    ? v.l.filter((b) => b && typeof b.i === "string" && b.i && typeof b.n === "string")
+        .slice(0, MAX_BOARDS).map((b) => ({ i: b.i.slice(0, 6), n: b.n.slice(0, 30) }))
+    : [];
+  return l.length ? l : [{ i: "p", n: "Quadro principal" }];
+}
+function newBoardId(list) {
+  let id;
+  do { id = uid().slice(0, 4); } while (id.length < 4 || id === "p" || list.some((b) => b.i === id));
+  return id;
+}
+async function writeBoards(list) {
+  boardsList = list;
+  lastBoardsWrite = { json: JSON.stringify(list), t: Date.now() };
+  updateBoardsUI();
+  await OBR.room.setMetadata({ "quadro.boards": { l: list } });
+}
+
+function refreshMeter() {
+  if (boardsPanel.hidden) return;
+  const used = usedBytes();
+  const pct = Math.min(100, Math.round(used / ROOM_LIMIT * 100));
+  const t = boardsPanel.querySelector(".meterTxt");
+  if (t) t.textContent = `Espaço da sala: ${(used / 1024).toFixed(1)} de 16 KB (somando todos os quadros)`;
+  const f = boardsPanel.querySelector(".meterFill");
+  if (f) { f.style.width = pct + "%"; f.dataset.warn = pct >= 85 ? "1" : ""; }
+}
+function updateBoardsUI() {
+  boardsBtn.textContent = `📋 ${curBoardName()} ▾`;
+  if (!boardsPanel.hidden) buildBoardsPanel();
+}
+
+async function switchBoard(bid, opts = {}) {
+  if (bid === curBoard || !boardsList.some((b) => b.i === bid)) return;
+  closeColorMenu();
+  if (insp) closeInspect();
+  if (mode !== "move") setMode("move");
+  if (pending && !opts.skipSave) await saveNow(); else await saving;
+  curBoard = bid;
+  try { localStorage.setItem("quadro.cur", bid); } catch (e) { /* sem armazenamento local */ }
+  state = { n: [], l: [] };
+  linkFrom = null;
+  dragging = null;
+  synced = new Map();
+  base = new Map();
+  recent.clear();
+  seenVals.clear();
+  clearTimeout(reconcileTimer);
+  const md = await OBR.room.getMetadata();
+  lastMd = md;
+  otherBytes = bytesOfOthers(md);
+  const remote = readRemote(md, bid);
+  synced = new Map(remote);
+  for (const [k, v] of remote) noteSeen(k, v);
+  applyMap(remote);
+  histReset();
+  fitView();
+  updateBoardsUI();
+  refreshMeter();
+  setStatus("Quadro carregado");
+  hint.textContent = "";
+}
+
+async function createBoard(name) {
+  if (boardsList.length >= MAX_BOARDS) return `Limite de ${MAX_BOARDS} quadros atingido.`;
+  if (usedBytes() + 120 > MAX_BYTES) return "A sala está sem espaço para mais um quadro. Apague itens de outros quadros primeiro.";
+  const id = newBoardId(boardsList);
+  const n = (name || "").trim().slice(0, 30) || `Quadro ${boardsList.length + 1}`;
+  await writeBoards([...boardsList, { i: id, n }]);
+  await switchBoard(id);
+  return "";
+}
+async function renameBoard(name) {
+  const n = (name || "").trim().slice(0, 30);
+  if (!n) return "Digite o novo nome no campo acima.";
+  await writeBoards(boardsList.map((b) => (b.i === curBoard ? { ...b, n } : b)));
+  return "";
+}
+async function deleteBoard() {
+  if (boardsList.length <= 1) return "É preciso manter pelo menos um quadro.";
+  const id = curBoard;
+  const rest = boardsList.filter((b) => b.i !== id);
+  clearTimeout(saveTimer);
+  pending = false; // não regrava o que vai ser apagado
+  await switchBoard(rest[0].i, { skipSave: true });
+  const md = await OBR.room.getMetadata();
+  const upd = {};
+  for (const key of Object.keys(md)) {
+    const pk = parseKey(key);
+    if (pk && pk.b === id) upd[key] = undefined;
+  }
+  boardsList = rest;
+  lastBoardsWrite = { json: JSON.stringify(rest), t: Date.now() };
+  upd["quadro.boards"] = { l: rest };
+  await OBR.room.setMetadata(upd);
+  updateBoardsUI();
+  return "";
+}
+
+function buildBoardsPanel() {
+  boardsPanel.textContent = "";
+  const title = mk("h3");
+  title.textContent = "Quadros desta sala";
+  const list = mk("div", "bl");
+  for (const b of boardsList) {
+    const btn = mk("button", "bd");
+    btn.type = "button";
+    btn.textContent = b.n;
+    btn.setAttribute("aria-current", String(b.i === curBoard));
+    btn.addEventListener("click", () => { closeBoardsPanel(); switchBoard(b.i); });
+    list.appendChild(btn);
+  }
+  const input = mk("input");
+  input.type = "text";
+  input.maxLength = 30;
+  input.placeholder = "Nome do quadro";
+  input.setAttribute("aria-label", "Nome do quadro");
+  const msg = mk("div", "bmsg");
+  msg.setAttribute("role", "status");
+  const say = (t) => { msg.textContent = t || ""; };
+
+  const row = mk("div", "br");
+  const bNew = mk("button");
+  bNew.type = "button";
+  bNew.textContent = "＋ Novo";
+  bNew.addEventListener("click", async () => { say(await createBoard(input.value)); });
+  const bRen = mk("button");
+  bRen.type = "button";
+  bRen.textContent = "Renomear";
+  bRen.addEventListener("click", async () => { say(await renameBoard(input.value)); });
+  const bDel = mk("button");
+  bDel.type = "button";
+  bDel.textContent = "Excluir";
+  bDel.addEventListener("click", async () => {
+    if (!delArmed) {
+      bDel.textContent = "Confirmar exclusão";
+      say(`Isso apaga “${curBoardName()}” e tudo o que há nele. Clique de novo para confirmar.`);
+      delArmed = setTimeout(() => { delArmed = null; bDel.textContent = "Excluir"; }, 5000);
+      return;
+    }
+    clearTimeout(delArmed);
+    delArmed = null;
+    const r = await deleteBoard();
+    if (r) { bDel.textContent = "Excluir"; say(r); }
+  });
+  row.append(bNew, bRen, bDel);
+
+  boardsPanel.append(title, list, input, row);
+
+  if (isGM) {
+    const bShow = mk("button");
+    bShow.type = "button";
+    bShow.style.width = "100%";
+    bShow.style.marginBottom = "6px";
+    bShow.textContent = "Levar todos para este quadro";
+    bShow.addEventListener("click", async () => {
+      try {
+        await OBR.broadcast.sendMessage(MODAL_CHANNEL, { board: curBoard });
+        say("Enviado: o quadro abre para todos os jogadores.");
+      } catch (e) {
+        console.error(e);
+        say("Não foi possível avisar os jogadores.");
+      }
+    });
+    boardsPanel.appendChild(bShow);
+  }
+
+  const meter = mk("div", "meter");
+  meter.appendChild(mk("div", "meterFill"));
+  const meterTxt = mk("div", "meterTxt");
+  boardsPanel.append(msg, meter, meterTxt);
+  refreshMeter();
+}
+function openBoardsPanel() {
+  boardsPanel.hidden = false;
+  buildBoardsPanel();
+  const r = boardsBtn.getBoundingClientRect(), bb = board.getBoundingClientRect();
+  boardsPanel.style.left = clamp(r.left - bb.left, 6, Math.max(6, bb.width - 290)) + "px";
+  boardsPanel.style.top = (r.bottom - bb.top + 6) + "px";
+  boardsBtn.setAttribute("aria-expanded", "true");
+}
+function closeBoardsPanel() {
+  boardsPanel.hidden = true;
+  boardsBtn.setAttribute("aria-expanded", "false");
+}
+boardsBtn.addEventListener("click", () => { if (boardsPanel.hidden) openBoardsPanel(); else closeBoardsPanel(); });
+board.addEventListener("pointerdown", (e) => {
+  if (!boardsPanel.hidden && !e.target.closest("#boardsPanel, #boardsBtn")) closeBoardsPanel();
+}, true);
+
 /* ---------- Backup (exportar e importar) ---------- */
 const backupEl = document.getElementById("backup");
 const backupText = document.getElementById("backupText");
@@ -1700,9 +1990,23 @@ const bkRestore = document.getElementById("bkRestore");
 let restoreArmed = null;
 
 function bkSay(text, cls = "") { bkMsg.textContent = text; bkMsg.className = cls; }
+const bkAll = document.getElementById("bkAll");
+function boardData(bid) {
+  if (bid === curBoard) return { n: state.n, l: state.l };
+  const n = [], l = [];
+  for (const [k, v] of readRemote(lastMd, bid)) (k.startsWith("i:") ? n : l).push(JSON.parse(v));
+  return { n, l };
+}
 function exportText() {
+  if (bkAll.checked) {
+    return JSON.stringify({ app: "quadro-investigacao", v: 3, boards: boardsList.map((b) => ({ n: b.n, state: boardData(b.i) })) });
+  }
   return JSON.stringify({ app: "quadro-investigacao", v: 2, state });
 }
+bkAll.addEventListener("change", () => {
+  backupText.value = exportText();
+  bkSay(bkAll.checked ? "Backup de todos os quadros. Ao restaurar, eles voltam como quadros novos." : "");
+});
 function disarmRestore() {
   clearTimeout(restoreArmed);
   restoreArmed = null;
@@ -1773,6 +2077,41 @@ function sanitizeState(raw) {
   return { n, l };
 }
 
+// Backup de vários quadros: volta como quadros NOVOS e nunca apaga os que já existem.
+async function restoreAllBoards(items) {
+  if (boardsList.length >= MAX_BOARDS) { bkSay("Limite de quadros atingido.", "err"); return; }
+  const add = [];
+  const upd = {};
+  for (const it of items.slice(0, MAX_BOARDS - boardsList.length)) {
+    const clean = sanitizeState(it && it.state);
+    if (!clean) continue;
+    const id = newBoardId([...boardsList, ...add]);
+    const name = (typeof it.n === "string" && it.n.trim() ? it.n.trim() : "Quadro").slice(0, 21) + " (rest.)";
+    for (const x of clean.n) upd[`quadro.${id}.i.${x.i}`] = x;
+    for (const x of clean.l) upd[`quadro.${id}.l.${x.i}`] = x;
+    add.push({ i: id, n: name });
+  }
+  if (!add.length) { bkSay("Não encontrei quadros válidos nesse arquivo.", "err"); return; }
+  let size = 160;
+  for (const [k, v] of Object.entries(upd)) size += k.length + JSON.stringify(v).length + 6;
+  if (usedBytes() + size > MAX_BYTES) {
+    bkSay("Não há espaço na sala para restaurar esses quadros. Apague itens ou outros quadros antes.", "err");
+    return;
+  }
+  const list = [...boardsList, ...add];
+  upd["quadro.boards"] = { l: list };
+  try {
+    boardsList = list;
+    lastBoardsWrite = { json: JSON.stringify(list), t: Date.now() };
+    await OBR.room.setMetadata(upd);
+    updateBoardsUI();
+    bkSay(`${add.length} quadro(s) restaurado(s) como novos. Abra-os pelo botão de quadros.`, "ok");
+  } catch (e) {
+    console.error(e);
+    bkSay("Não foi possível gravar na sala. O limite de dados pode ter sido atingido.", "err");
+  }
+}
+
 function doRestore() {
   let raw;
   try {
@@ -1781,9 +2120,10 @@ function doRestore() {
     bkSay("O texto não é um backup válido. Confira se ele foi copiado por inteiro.", "err");
     return;
   }
+  if (raw && Array.isArray(raw.boards)) { restoreAllBoards(raw.boards); return; }
   const clean = sanitizeState(raw);
   if (!clean) { bkSay("Esse arquivo não parece ser um backup deste quadro.", "err"); return; }
-  if (JSON.stringify(clean).length > MAX_BYTES) {
+  if (otherBytes + JSON.stringify(clean).length > MAX_BYTES) {
     bkSay("O backup é grande demais para caber nos dados da sala do Owlbear.", "err");
     return;
   }
@@ -1837,7 +2177,9 @@ bkFile.addEventListener("change", async () => {
 });
 
 bkRestore.addEventListener("click", () => {
-  if (state.n.length && !restoreArmed) {
+  let isAll = false;
+  try { isAll = Array.isArray(JSON.parse(backupText.value).boards); } catch (e) { /* texto inválido: doRestore avisa */ }
+  if (state.n.length && !restoreArmed && !isAll) {
     bkRestore.textContent = "Confirmar: substitui o quadro atual";
     restoreArmed = setTimeout(disarmRestore, 5000);
     bkSay("Isso troca o quadro atual pelo do backup. Clique de novo para confirmar.");
@@ -2157,8 +2499,20 @@ OBR.onReady(async () => {
   } catch (e) {
     console.error(e);
   }
+  try {
+    isGM = (await OBR.player.getRole()) === "GM";
+  } catch (e) {
+    console.error(e);
+  }
   const md = await OBR.room.getMetadata();
-  const remote = readRemote(md);
+  lastMd = md;
+  boardsList = readBoards(md);
+  let want = null;
+  try { want = new URLSearchParams(location.search).get("b") || localStorage.getItem("quadro.cur"); } catch (e) { /* sem armazenamento local */ }
+  curBoard = boardsList.some((b) => b.i === want) ? want : boardsList[0].i;
+  try { localStorage.setItem("quadro.cur", curBoard); } catch (e) { /* sem armazenamento local */ }
+  otherBytes = bytesOfOthers(md);
+  const remote = readRemote(md, curBoard);
 
   if (remote.size) {
     synced = new Map(remote);
@@ -2166,7 +2520,7 @@ OBR.onReady(async () => {
     applyMap(remote);
     setStatus("Quadro carregado");
     if (md[OLD_KEY] !== undefined) OBR.room.setMetadata({ [OLD_KEY]: undefined }).catch(() => {});
-  } else if (md[OLD_KEY]) {
+  } else if (md[OLD_KEY] && curBoard === "p") {
     // Converte o quadro salvo no formato antigo.
     const clean = sanitizeState(md[OLD_KEY]);
     if (clean) {
@@ -2180,8 +2534,14 @@ OBR.onReady(async () => {
   render();
   histReset();
   fitView();
+  updateBoardsUI();
 
   OBR.room.onMetadataChange(mergeRemote);
+  // O mestre pode levar todos para um quadro: quem já está com o quadro aberto troca na hora.
+  OBR.broadcast.onMessage(MODAL_CHANNEL, (ev) => {
+    const b = ev && ev.data && ev.data.board;
+    if (typeof b === "string") switchBoard(b);
+  });
   requestAnimationFrame(frame);
 });
 </script>
