@@ -496,6 +496,7 @@
       <button class="opt" id="undo" type="button" title="Desfazer (Ctrl+Z)">↶ Desfazer</button>
       <button class="opt" id="redo" type="button" title="Refazer (Ctrl+Y)">↷ Refazer</button>
       <span class="sep opt"></span>
+      <button class="opt" id="recoverBtn" type="button" hidden title="Devolve ao quadro os itens que a sala removeu">↺ Recuperar</button>
       <button class="opt" id="backupBtn" type="button">Backup</button>
       <button class="opt" id="saveBtn" type="button">Salvar</button>
       <span id="status" role="status"></span>
@@ -765,6 +766,10 @@ let base = new Map();    // histórico: estado depois da minha última ação
 const recent = new Map(); // o que EU gravei há pouco: avisos atrasados da sala não podem desfazer isso
 const RECENT_MS = 2500;
 let reconcileTimer = null;
+const suspect = new Map();   // item que a sala deixou de listar: só some de verdade se continuar sumido
+const SUSPECT_MS = 1500;
+let removedByRoom = [];      // itens que a sala removeu (dá para recuperar)
+let ghostUntil = 0;          // logo depois de trocar de modo, ignora cliques nos botões do cartão
 const seenVals = new Map(); // valores antigos que já vi de cada item (para reconhecer avisos atrasados)
 function noteSeen(k, v) {
   if (v == null) return;
@@ -912,6 +917,7 @@ function mergeRemote(md) {
   const cur = snapMap();
   const next = new Map(cur);
   const keep = new Map(); // itens cujo aviso da sala era atrasado: vale o que eu gravei
+  const removed = [];
   let changed = false;
   let deferred = false;
 
@@ -923,6 +929,7 @@ function mergeRemote(md) {
   };
 
   for (const [k, v] of remote) {
+    suspect.delete(k);
     const r = fresh(k);
     if (r) {
       if (r.v === v) continue;                                  // é o que eu mesmo gravei
@@ -948,18 +955,37 @@ function mergeRemote(md) {
       continue;
     }
     const local = cur.get(k);
-    if (local !== undefined && local === was) { next.delete(k); base.delete(k); changed = true; } // alguém apagou
+    if (local !== undefined && local === was) {
+      // Alguém apagou? Só aceito se a sala continuar sem o item numa conferência posterior.
+      const t0 = suspect.get(k);
+      if (t0 === undefined) { suspect.set(k, now); deferred = true; continue; }
+      if (now - t0 < SUSPECT_MS) { deferred = true; continue; }
+      suspect.delete(k);
+      next.delete(k); base.delete(k); changed = true;
+      if (k.startsWith("i:")) removed.push(JSON.parse(was));
+    }
   }
+  for (const k of [...suspect.keys()]) if (!synced.has(k)) suspect.delete(k);
 
   const ns = new Map(remote);
   for (const [k, v] of keep) {
     if (v === null) ns.delete(k); else ns.set(k, v);
+  }
+  // itens sob suspeita continuam "gravados" até a conferência seguinte confirmar ou desmentir a remoção
+  for (const k of suspect.keys()) {
+    const was = synced.get(k);
+    if (was !== undefined && !remote.has(k)) ns.set(k, was);
   }
   synced = ns;
 
   if (changed) {
     applyMap(next);
     if (linkFrom && !byId(linkFrom)) { linkFrom = null; updateHint(); }
+  }
+  if (removed.length) {
+    removedByRoom = removed;
+    document.getElementById("recoverBtn").hidden = false;
+    hint.textContent = `${removed.length} item(ns) removido(s) por outro jogador. Use “↺ Recuperar” se foi sem querer.`;
   }
   if (deferred) {
     clearTimeout(reconcileTimer);
@@ -1105,6 +1131,7 @@ function removeItem(id) {
   if (linkFrom === id) linkFrom = null;
   save();
   render();
+  hint.textContent = "Item excluído. Toque em ↶ Desfazer se foi sem querer.";
 }
 
 function makeItem(n) {
@@ -1563,6 +1590,7 @@ function updateHint() {
   }
 }
 function setMode(m) {
+  ghostUntil = Date.now() + 500; // o toque que trocou de modo não pode acionar um botão que acabou de aparecer
   mode = mode === m ? "move" : m;
   linkFrom = null;
   document.body.dataset.mode = mode;
@@ -1573,6 +1601,27 @@ function setMode(m) {
   render();
 }
 
+document.addEventListener("click", (e) => {
+  if (Date.now() < ghostUntil && e.target.closest && e.target.closest(".ctl")) {
+    e.stopPropagation();
+    e.preventDefault();
+  }
+}, true);
+document.getElementById("recoverBtn").addEventListener("click", () => {
+  const lim = limitMsg("item");
+  if (lim) { hint.textContent = lim; return; }
+  let n = 0;
+  for (const it of removedByRoom) {
+    if (state.n.length >= MAX_ITEMS || byId(it.i)) continue;
+    state.n.push(it);
+    pinDrop.set(it.i, performance.now());
+    n++;
+  }
+  removedByRoom = [];
+  document.getElementById("recoverBtn").hidden = true;
+  if (n) { save(); render(); }
+  hint.textContent = n ? `${n} item(ns) recuperado(s).` : "Nada para recuperar.";
+});
 document.getElementById("hand").addEventListener("click", () => { setMode("move"); hint.textContent = ""; });
 document.getElementById("link").addEventListener("click", () => setMode("link"));
 document.getElementById("cut").addEventListener("click", () => setMode("cut"));
@@ -1839,6 +1888,9 @@ async function switchBoard(bid, opts = {}) {
   base = new Map();
   recent.clear();
   seenVals.clear();
+  suspect.clear();
+  removedByRoom = [];
+  document.getElementById("recoverBtn").hidden = true;
   clearTimeout(reconcileTimer);
   const md = await OBR.room.getMetadata();
   lastMd = md;
