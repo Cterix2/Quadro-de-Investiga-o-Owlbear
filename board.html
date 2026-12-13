@@ -497,6 +497,7 @@
       <button class="opt" id="redo" type="button" title="Refazer (Ctrl+Y)">↷ Refazer</button>
       <span class="sep opt"></span>
       <button class="opt" id="recoverBtn" type="button" hidden title="Devolve ao quadro os itens que a sala removeu">↺ Recuperar</button>
+      <button class="opt" id="mirrorBtn" type="button" hidden title="Restaura a cópia de segurança guardada neste aparelho">↺ Restaurar cópia</button>
       <button class="opt" id="backupBtn" type="button">Backup</button>
       <button class="opt" id="saveBtn" type="button">Salvar</button>
       <span id="status" role="status"></span>
@@ -652,6 +653,7 @@ function applyCam() {
   cam.y = clamp(cam.y, 120 - WORLD_H * cam.z, vh - 120);
   world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`;
   zoomLabel.textContent = Math.round(cam.z * 100) + "%";
+  saveCamSoon();
 }
 function zoomAt(cx, cy, nz) {
   nz = clamp(nz, MIN_Z, MAX_Z);
@@ -855,6 +857,7 @@ function showSaved() {
   const hhmm = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   setStatus(`Salvo às ${hhmm}`);
   refreshMeter();
+  writeMirror();
 }
 function hasUnsynced() {
   const cur = snapMap();
@@ -873,11 +876,12 @@ async function realSave() {
   const cur = snapMap();
   const update = {};
   const sent = [];
+  const checks = [];
   for (const [k, v] of cur) {
-    if (synced.get(k) !== v) { update[metaKey(k)] = JSON.parse(v); sent.push([k, v]); }
+    if (synced.get(k) !== v) { const mk = metaKey(k); update[mk] = JSON.parse(v); sent.push([k, v]); checks.push({ k, mk, del: false }); }
   }
   for (const k of synced.keys()) {
-    if (!cur.has(k)) { update[metaKey(k)] = {}; sent.push([k, null]); } // {} = marcador de item apagado
+    if (!cur.has(k)) { const mk = metaKey(k); update[mk] = {}; sent.push([k, null]); checks.push({ k, mk, del: true }); } // {} = marcador de item apagado
   }
   if (!sent.length) { pending = false; showSaved(); return; }
   setStatus("Salvando…", "busy");
@@ -889,6 +893,7 @@ async function realSave() {
       recent.set(k, { v, t: Date.now() });
     }
     pending = hasUnsynced();
+    scheduleVerify(checks);
     if (!pending) showSaved();
   } catch (e) {
     console.error(e);
@@ -914,10 +919,24 @@ function saveNow() {
   pending = true;
   return doSave();
 }
-function flushIfPending() { if (pending) saveNow(); }
-window.addEventListener("pagehide", flushIfPending);
+// Ao sair da página (fechar a aba, o navegador ou o Owlbear) envia o que faltar imediatamente, sem esperar resposta.
+function flushSync() {
+  if (!hasUnsynced()) return;
+  const cur = snapMap();
+  const update = {};
+  for (const [k, v] of cur) if (synced.get(k) !== v) update[metaKey(k)] = JSON.parse(v);
+  for (const k of synced.keys()) if (!cur.has(k)) update[metaKey(k)] = {};
+  writeMirrorNow();
+  if (!Object.keys(update).length) return;
+  try {
+    const p = OBR.room.setMetadata(update);
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { /* a página está fechando */ }
+}
+window.addEventListener("pagehide", flushSync);
+window.addEventListener("beforeunload", flushSync);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") flushIfPending();
+  if (document.visibilityState === "hidden") flushSync();
 });
 
 // Mudanças feitas por outros jogadores entram aqui. O que eu mudei e ainda não gravei tem prioridade.
@@ -1005,6 +1024,7 @@ function mergeRemote(md) {
   if (changed) {
     applyMap(next);
     if (linkFrom && !byId(linkFrom)) { linkFrom = null; updateHint(); }
+    writeMirror();
   }
   if (removed.length) {
     removedByRoom = removed;
@@ -1924,7 +1944,7 @@ async function switchBoard(bid, opts = {}) {
   for (const [k, v] of remote) noteSeen(k, v);
   applyMap(remote);
   histReset();
-  fitView();
+  if (!restoreCam()) fitView();
   updateBoardsUI();
   refreshMeter();
   setStatus("Quadro carregado");
@@ -2555,10 +2575,157 @@ document.getElementById("inspRollR").addEventListener("click", () => { if (insp)
 document.getElementById("inspReset").addEventListener("click", resetInspect);
 document.getElementById("inspClose").addEventListener("click", closeInspect);
 
+/* ---------- Garantias de salvamento ----------
+   1) a sala do Owlbear guarda o quadro (funciona mesmo com o navegador ou o computador desligados);
+   2) cada gravação é conferida depois; 3) uma cópia fica neste aparelho; 4) a visão (zoom) é lembrada. */
+const keyRoom = () => (OBR.room && OBR.room.id) || "sala";
+const mirrorKey = () => "quadro.mirror." + keyRoom();
+const mirrorOldKey = () => "quadro.mirror.old." + keyRoom();
+const mirrorAckKey = () => "quadro.mirror.ack." + keyRoom();
+const camKey = (bid) => "quadro.cam." + keyRoom() + "." + bid;
+let mirrorTimer = null, camTimer = null, verifyTimer = null, slowRetry = null, verifyFails = 0;
+const verifyQ = [];
+
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+
+// Câmera
+function saveCam() { lsSet(camKey(curBoard), JSON.stringify({ x: Math.round(cam.x), y: Math.round(cam.y), z: +cam.z.toFixed(3) })); }
+function saveCamSoon() { clearTimeout(camTimer); camTimer = setTimeout(saveCam, 500); }
+function restoreCam() {
+  try {
+    const c = JSON.parse(lsGet(camKey(curBoard)));
+    if (c && [c.x, c.y, c.z].every((v) => typeof v === "number" && isFinite(v))) {
+      cam.x = c.x;
+      cam.y = c.y;
+      cam.z = clamp(c.z, MIN_Z, MAX_Z);
+      applyCam();
+      return true;
+    }
+  } catch (e) { /* nenhuma visão guardada */ }
+  return false;
+}
+
+// Conferência: depois de gravar, confirma na sala que as chaves chegaram; se não, grava de novo.
+function scheduleVerify(checks) {
+  verifyQ.push(...checks);
+  clearTimeout(verifyTimer);
+  verifyTimer = setTimeout(async () => {
+    const list = verifyQ.splice(0);
+    try {
+      const md = await withTimeout(OBR.room.getMetadata(), 8000);
+      const bad = list.filter((c) => (c.del ? md[c.mk] && !isTomb(md[c.mk]) : md[c.mk] === undefined));
+      if (!bad.length) { verifyFails = 0; return; }
+      // o que a sala não confirmou volta a contar como "não salvo", para ser regravado
+      for (const c of bad) {
+        if (c.del) synced.set(c.k, "{}"); else synced.delete(c.k);
+        recent.delete(c.k);
+      }
+      pending = true;
+      if (++verifyFails > 2) {
+        setStatus("Não confirmado", "error");
+        hint.textContent = "A sala não confirmou o salvamento. Faça um Backup para não perder o quadro.";
+        clearTimeout(slowRetry);
+        slowRetry = setTimeout(() => { verifyFails = 0; save(); }, 15000); // tenta de novo mais tarde, sozinho
+        return;
+      }
+      save();
+    } catch (e) {
+      console.error(e);
+    }
+  }, 700);
+}
+
+// Cópia de segurança neste aparelho (por sala)
+const mirrorCount = (m) => (m && Array.isArray(m.boards)
+  ? m.boards.reduce((t, b) => t + (b && b.state && Array.isArray(b.state.n) ? b.state.n.length : 0), 0) : 0);
+function readMirror(key) {
+  try {
+    const m = JSON.parse(lsGet(key));
+    return m && Array.isArray(m.boards) ? m : null;
+  } catch (e) { return null; }
+}
+function writeMirrorNow() {
+  const data = { t: Date.now(), cur: curBoard, boards: boardsList.map((b) => ({ i: b.i, n: b.n, state: boardData(b.i) })) };
+  const prev = readMirror(mirrorKey());
+  // se o quadro esvaziar, a cópia anterior (com itens) é guardada à parte e nunca se perde
+  if (prev && mirrorCount(prev) > 0 && mirrorCount(data) === 0) lsSet(mirrorOldKey(), JSON.stringify(prev));
+  lsSet(mirrorKey(), JSON.stringify(data));
+}
+function writeMirror() {
+  clearTimeout(mirrorTimer);
+  mirrorTimer = setTimeout(writeMirrorNow, 800);
+}
+function roomHasItems(md) {
+  return Object.entries(md || {}).some(([k, v]) => {
+    const pk = parseKey(k);
+    return pk && pk.t === "i" && v && !isTomb(v) && typeof v.x === "number";
+  });
+}
+// Se a sala está sem itens mas este aparelho tem uma cópia, oferece restaurar.
+function checkMirror(md) {
+  if (roomHasItems(md)) return;
+  const cand = [readMirror(mirrorOldKey()), readMirror(mirrorKey())]
+    .filter((m) => mirrorCount(m) > 0)
+    .sort((a, b) => (b.t || 0) - (a.t || 0))[0];
+  if (!cand) return;
+  lsSet(mirrorOldKey(), JSON.stringify(cand));
+  document.getElementById("mirrorBtn").hidden = false;
+  if (lsGet(mirrorAckKey()) !== String(cand.t)) {
+    lsSet(mirrorAckKey(), String(cand.t));
+    hint.textContent = "A sala está sem itens, mas este aparelho guardou uma cópia do quadro. Use “↺ Restaurar cópia”.";
+  }
+}
+async function restoreMirror() {
+  const m = readMirror(mirrorOldKey()) || readMirror(mirrorKey());
+  if (!m || !mirrorCount(m)) { hint.textContent = "Não há cópia guardada neste aparelho."; return; }
+  const list = [];
+  const upd = {};
+  for (const b of m.boards.slice(0, MAX_BOARDS)) {
+    const clean = sanitizeState(b && b.state);
+    if (!clean) continue;
+    const id = typeof b.i === "string" && /^[a-z0-9]{1,6}$/i.test(b.i) && !list.some((x) => x.i === b.i) ? b.i : newBoardId(list);
+    const pre = keyPrefix(id);
+    for (const x of clean.n) upd[pre + "i." + x.i] = x;
+    for (const x of clean.l) upd[pre + "l." + x.i] = x;
+    list.push({ i: id, n: String(b.n || "Quadro").slice(0, 30) });
+  }
+  if (!list.length) { hint.textContent = "A cópia deste aparelho não pôde ser lida."; return; }
+  let size = 160;
+  for (const [k, v] of Object.entries(upd)) size += k.length + JSON.stringify(v).length + 6;
+  if (otherBytes + size > MAX_BYTES + 1500) { hint.textContent = "Não há espaço na sala para restaurar a cópia."; return; }
+  upd["quadro.boards"] = { l: list };
+  try {
+    await withTimeout(OBR.room.setMetadata(upd), 10000);
+    hint.textContent = "Cópia restaurada. Recarregando o quadro…";
+    document.getElementById("mirrorBtn").hidden = true;
+    setTimeout(() => location.reload(), 400);
+  } catch (e) {
+    console.error(e);
+    hint.textContent = "Não foi possível restaurar agora. Tente de novo ou use o Backup.";
+  }
+}
+document.getElementById("mirrorBtn").addEventListener("click", restoreMirror);
+
 /* ---------- Salvar / fechar ---------- */
 document.getElementById("saveBtn").addEventListener("click", () => saveNow());
+let closeWarned = false;
 document.getElementById("close").addEventListener("click", async () => {
-  if (pending) await saveNow();
+  hint.textContent = "Salvando antes de fechar…";
+  try {
+    if (pending || hasUnsynced()) await saveNow();
+    await saving;
+  } catch (e) {
+    console.error(e);
+  }
+  writeMirrorNow();
+  saveCam();
+  if (hasUnsynced() && !closeWarned) {
+    closeWarned = true;
+    setStatus("Não salvo", "error");
+    hint.textContent = "A sala não confirmou o salvamento. Faça um Backup e clique em Fechar de novo.";
+    return;
+  }
   OBR.modal.close(MODAL_ID);
 });
 window.addEventListener("resize", applyCam);
@@ -2609,8 +2776,10 @@ OBR.onReady(async () => {
   }
   render();
   histReset();
-  fitView();
+  if (!restoreCam()) fitView();
   updateBoardsUI();
+  checkMirror(md);
+  writeMirror();
 
   OBR.room.onMetadataChange(mergeRemote);
   // O mestre pode levar todos para um quadro: quem já está com o quadro aberto troca na hora.
